@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -18,7 +19,7 @@ import (
 // Version is overridden at build time via -ldflags "-X main.Version=vX.Y.Z".
 var Version = "dev"
 
-//go:embed web/index.html
+//go:embed web
 var embeddedWeb embed.FS
 
 func defaultComponents() []ComponentSpec {
@@ -71,9 +72,9 @@ func main() {
 		log.Fatalf("missing CPAMP_ADMIN_KEY in %s", *envFile)
 	}
 
-	htmlBytes, err := embeddedWeb.ReadFile("web/index.html")
+	webFS, err := fs.Sub(embeddedWeb, "web")
 	if err != nil {
-		log.Fatalf("load embedded web/index.html: %v", err)
+		log.Fatalf("load embedded web assets: %v", err)
 	}
 
 	auth, err := NewAuthManager(adminKey)
@@ -88,7 +89,7 @@ func main() {
 	defer stop()
 	versions.StartBackgroundLoop(ctx)
 
-	server, err := NewServer(*envFile, *stackDir, *cpampURL, htmlBytes, components, env, auth, versions)
+	server, err := NewServer(*envFile, *stackDir, *cpampURL, webFS, components, env, auth, versions)
 	if err != nil {
 		log.Fatalf("init server: %v", err)
 	}

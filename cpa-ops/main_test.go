@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -224,7 +225,11 @@ func TestCPAMPProxyInjectsButtonAndHandlesETagAndRouting(t *testing.T) {
 	}
 	stackDir := t.TempDir()
 	vm := NewVersionManager(stackDir, defaultComponents())
-	srv, err := NewServer(filepath.Join(stackDir, "cpa-stack.env"), stackDir, upstream.URL, []byte("<html>ops</html>"), defaultComponents(), map[string]string{}, am, vm)
+	webFS, err := fs.Sub(embeddedWeb, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(filepath.Join(stackDir, "cpa-stack.env"), stackDir, upstream.URL, webFS, defaultComponents(), map[string]string{}, am, vm)
 	if err != nil {
 		t.Fatalf("NewServer failed: %v", err)
 	}
@@ -300,5 +305,47 @@ func TestCPAMPProxyInjectsButtonAndHandlesETagAndRouting(t *testing.T) {
 	handler.ServeHTTP(recJSON, reqJSON)
 	if recJSON.Code != http.StatusOK || recJSON.Body.String() != `{"pong":true}` {
 		t.Fatalf("JSON passthrough mismatch: %d %q", recJSON.Code, recJSON.Body.String())
+	}
+}
+
+func TestOpsStaticAssetsServed(t *testing.T) {
+	am, err := NewAuthManager("InitialSecret123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stackDir := t.TempDir()
+	vm := NewVersionManager(stackDir, defaultComponents())
+	webFS, err := fs.Sub(embeddedWeb, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(filepath.Join(stackDir, "cpa-stack.env"), stackDir, "http://127.0.0.1:18317", webFS, defaultComponents(), map[string]string{}, am, vm)
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	handler := srv.Routes()
+
+	recIndex := httptest.NewRecorder()
+	handler.ServeHTTP(recIndex, httptest.NewRequest(http.MethodGet, "/ops/", nil))
+	if recIndex.Code != http.StatusOK || !strings.Contains(recIndex.Body.String(), "./assets/base.css") || !strings.Contains(recIndex.Body.String(), "./assets/app.js") {
+		t.Fatalf("unexpected /ops/ response: code=%d", recIndex.Code)
+	}
+
+	recCSS := httptest.NewRecorder()
+	handler.ServeHTTP(recCSS, httptest.NewRequest(http.MethodGet, "/ops/assets/base.css", nil))
+	if recCSS.Code != http.StatusOK || !strings.Contains(recCSS.Header().Get("Content-Type"), "text/css") {
+		t.Fatalf("unexpected /ops/assets/base.css response: code=%d ct=%q", recCSS.Code, recCSS.Header().Get("Content-Type"))
+	}
+
+	recJS := httptest.NewRecorder()
+	handler.ServeHTTP(recJS, httptest.NewRequest(http.MethodGet, "/ops/assets/app.js", nil))
+	if recJS.Code != http.StatusOK || !strings.Contains(recJS.Header().Get("Content-Type"), "javascript") {
+		t.Fatalf("unexpected /ops/assets/app.js response: code=%d ct=%q", recJS.Code, recJS.Header().Get("Content-Type"))
+	}
+
+	recDir := httptest.NewRecorder()
+	handler.ServeHTTP(recDir, httptest.NewRequest(http.MethodGet, "/ops/assets/", nil))
+	if recDir.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for directory listing /ops/assets/, got %d", recDir.Code)
 	}
 }

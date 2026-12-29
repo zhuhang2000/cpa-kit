@@ -5,408 +5,59 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>CPA 运维与一键更新助手</title>
-  <style>
-    :root {
-      --bg-light: #f3f5f8;
-      --bg-dark: #0e1217;
-      --card-light: #ffffff;
-      --card-dark: #161c24;
-      --text-light: #161b22;
-      --text-dark: #e6edf3;
-      --muted-light: #57606a;
-      --muted-dark: #9aa5b1;
-      --border-light: #767676;
-      --border-dark: #6b7684;
-      --line-light: #d0d7de;
-      --line-dark: #2d3540;
-      --brand-light: #0b57d0;
-      --brand-dark: #6ea8fe;
-      --brand-text-light: #ffffff;
-      --brand-text-dark: #071b36;
-      --ok-light: #137333;
-      --ok-dark: #81c995;
-      --ok-bg-light: #e6f4ea;
-      --ok-bg-dark: #16301f;
-      --warn-light: #b06000;
-      --warn-dark: #fdd663;
-      --warn-bg-light: #fef7e0;
-      --warn-bg-dark: #33270e;
-      --danger-light: #c5221f;
-      --danger-dark: #ff8a80;
-      --danger-bg-light: #fce8e6;
-      --danger-bg-dark: #3a1a1a;
-
-      --bg: var(--bg-light);
-      --card: var(--card-light);
-      --text: var(--text-light);
-      --muted: var(--muted-light);
-      --border: var(--border-light);
-      --line: var(--line-light);
-      --brand: var(--brand-light);
-      --brand-text: var(--brand-text-light);
-      --ok: var(--ok-light);
-      --ok-bg: var(--ok-bg-light);
-      --warn: var(--warn-light);
-      --warn-bg: var(--warn-bg-light);
-      --danger: var(--danger-light);
-      --danger-bg: var(--danger-bg-light);
-
-      color-scheme: light dark;
-      accent-color: var(--brand);
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: var(--bg-dark);
-        --card: var(--card-dark);
-        --text: var(--text-dark);
-        --muted: var(--muted-dark);
-        --border: var(--border-dark);
-        --line: var(--line-dark);
-        --brand: var(--brand-dark);
-        --brand-text: var(--brand-text-dark);
-        --ok: var(--ok-dark);
-        --ok-bg: var(--ok-bg-dark);
-        --warn: var(--warn-dark);
-        --warn-bg: var(--warn-bg-dark);
-        --danger: var(--danger-dark);
-        --danger-bg: var(--danger-bg-dark);
-      }
-    }
-
-    @supports (color: light-dark(white, black)) {
-      :root {
-        --bg: light-dark(var(--bg-light), var(--bg-dark));
-        --card: light-dark(var(--card-light), var(--card-dark));
-        --text: light-dark(var(--text-light), var(--text-dark));
-        --muted: light-dark(var(--muted-light), var(--muted-dark));
-        --border: light-dark(var(--border-light), var(--border-dark));
-        --line: light-dark(var(--line-light), var(--line-dark));
-        --brand: light-dark(var(--brand-light), var(--brand-dark));
-        --brand-text: light-dark(var(--brand-text-light), var(--brand-text-dark));
-        --ok: light-dark(var(--ok-light), var(--ok-dark));
-        --ok-bg: light-dark(var(--ok-bg-light), var(--ok-bg-dark));
-        --warn: light-dark(var(--warn-light), var(--warn-dark));
-        --warn-bg: light-dark(var(--warn-bg-light), var(--warn-bg-dark));
-        --danger: light-dark(var(--danger-light), var(--danger-dark));
-        --danger-bg: light-dark(var(--danger-bg-light), var(--danger-bg-dark));
-      }
-    }
-
-    * { box-sizing: border-box; }
-
-    body {
-      margin: 0;
-      min-height: 100svh;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-      line-height: 1.5;
-      background: var(--bg);
-      color: var(--text);
-    }
-
-    .container {
-      max-width: 64rem;
-      margin-inline: auto;
-      padding: 1.5rem 1rem 3rem;
-    }
-
-    .login-wrap {
-      max-width: 26rem;
-      margin: 10vh auto 2rem;
-      padding: 0 1rem;
-    }
-
-    .card {
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 0.75rem;
-      padding: 1.25rem;
-      margin-block-end: 1.25rem;
-    }
-
-    header.topbar {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.75rem;
-      margin-block-end: 1.25rem;
-    }
-
-    h1 { margin: 0; font-size: 1.4rem; }
-    h2 { margin: 0 0 0.75rem; font-size: 1.1rem; }
-    .muted { color: var(--muted); font-size: 0.875rem; }
-
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
-      gap: 1rem;
-    }
-
-    .grid-stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
-      gap: 0.75rem;
-    }
-
-    .stat {
-      padding: 0.75rem;
-      border-radius: 0.5rem;
-      border: 1px solid var(--line);
-    }
-
-    .stat-label { font-size: 0.8rem; color: var(--muted); }
-    .stat-value { font-size: 1.15rem; font-weight: 700; margin-top: 0.15rem; }
-
-    .field {
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-      margin-block-end: 1rem;
-    }
-
-    label { font-weight: 600; font-size: 0.92rem; }
-    .hint { color: var(--muted); font-size: 0.82rem; }
-
-    input, select {
-      font: inherit;
-      font-size: max(1rem, 1em);
-      min-height: 44px;
-      padding: 0.5rem 0.75rem;
-      border: 1px solid var(--border);
-      border-radius: 0.5rem;
-      background: var(--card);
-      color: var(--text);
-    }
-
-    .pw-row {
-      display: flex;
-      gap: 0.5rem;
-      align-items: stretch;
-    }
-    .pw-row input { flex: 1; min-width: 0; }
-
-    #password-form input:is(:user-invalid, .user-invalid-fallback) {
-      border-color: var(--danger);
-      background: var(--danger-bg);
-    }
-    #password-form input:is(:user-valid, .user-valid-fallback) {
-      border-color: var(--ok);
-    }
-    .error-msg {
-      display: none;
-      color: var(--danger);
-      font-size: 0.85rem;
-    }
-    #password-form input:is(:user-invalid, .user-invalid-fallback) + .error-msg {
-      display: block;
-    }
-
-    button, .btn-link {
-      font: inherit;
-      font-size: 0.9rem;
-      font-weight: 600;
-      min-height: 40px;
-      padding: 0.45rem 0.9rem;
-      border-radius: 0.45rem;
-      cursor: pointer;
-      border: 1px solid transparent;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      text-decoration: none;
-    }
-    button:disabled { opacity: 0.6; cursor: wait; }
-
-    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
-      outline: 3px solid var(--brand);
-      outline-offset: 2px;
-    }
-
-    .back-link {
-      display: block;
-      margin-block-start: 0.9rem;
-      text-align: center;
-      color: var(--muted);
-      font-size: 0.875rem;
-      text-decoration: none;
-    }
-    .back-link:hover {
-      color: var(--brand);
-      text-decoration: underline;
-    }
-
-    .btn-primary {
-      background: var(--brand);
-      color: var(--brand-text);
-    }
-    .btn-secondary {
-      background: transparent;
-      color: var(--text);
-      border-color: var(--border);
-    }
-    .btn-danger {
-      background: var(--danger);
-      color: #ffffff;
-    }
-    .btn-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      align-items: center;
-    }
-
-    .section-head {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.5rem;
-      margin-block-end: 0.85rem;
-    }
-    .section-head h2 { margin: 0; }
-
-    .comp-box, .svc-row {
-      border: 1px solid var(--line);
-      border-radius: 0.5rem;
-      padding: 0.9rem;
-    }
-
-    .svc-list {
-      display: grid;
-      gap: 0.6rem;
-    }
-
-    .svc-row {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.6rem;
-      padding: 0.65rem 0.85rem;
-    }
-
-    .badge {
-      display: inline-block;
-      padding: 0.15rem 0.55rem;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 700;
-    }
-    .badge-ok { background: var(--ok-bg); color: var(--ok); }
-    .badge-warn { background: var(--warn-bg); color: var(--warn); }
-    .badge-err { background: var(--danger-bg); color: var(--danger); }
-
-    pre.terminal {
-      margin: 0.75rem 0 0;
-      padding: 0.9rem;
-      border-radius: 0.5rem;
-      background: #0b0f14;
-      color: #d7e2ee;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.82rem;
-      line-height: 1.45;
-      max-height: 22rem;
-      overflow: auto;
-      white-space: pre-wrap;
-      word-break: break-word;
-      color-scheme: dark;
-    }
-
-    .notice {
-      padding: 0.75rem 0.9rem;
-      border-radius: 0.5rem;
-      font-size: 0.9rem;
-      margin-block-start: 0.75rem;
-    }
-    .notice-ok { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }
-    .notice-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn); }
-    .notice-err { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
-
-    .check-list {
-      margin: 0.75rem 0 0;
-      padding: 0;
-      list-style: none;
-      display: grid;
-      gap: 0.45rem;
-    }
-    .check-item {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 0.5rem;
-      padding: 0.5rem 0.75rem;
-      border: 1px solid var(--line);
-      border-radius: 0.45rem;
-      font-size: 0.88rem;
-    }
-
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-
-    dialog {
-      max-width: 26rem;
-      width: calc(100% - 2rem);
-      border: 1px solid var(--line);
-      border-radius: 0.75rem;
-      background: var(--card);
-      color: var(--text);
-      padding: 1.25rem;
-    }
-    dialog:modal {
-      overscroll-behavior: contain;
-    }
-    dialog::backdrop {
-      background: rgba(0, 0, 0, 0.55);
-      overflow: hidden;
-      overscroll-behavior: contain;
-    }
-    dialog h1 { font-size: 1.15rem; margin-block-end: 0.5rem; }
-    dialog .dialog-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 0.6rem;
-      margin-block-start: 1.15rem;
-    }
-
-    .visually-hidden:where(:not(:focus-within, :active)) {
-      position: absolute !important;
-      clip-path: inset(50%) !important;
-      overflow: hidden !important;
-      width: 1px !important;
-      height: 1px !important;
-      margin: -1px !important;
-      padding: 0 !important;
-      border: 0 !important;
-      white-space: nowrap !important;
-    }
-  </style>
+  <link rel="stylesheet" href="./assets/base.css">
+  <link rel="stylesheet" href="./assets/views.css">
 </head>
 <body>
   <section id="login-view" class="login-wrap" hidden>
-    <div class="card">
-      <h1>CPA 运维助手登录</h1>
-      <p class="muted" style="margin:0.25rem 0 1.15rem;">使用与 CPA Manager Plus 相同的管理密码登录。</p>
-      <form id="login-form" method="POST" action="/ops/api/login">
-        <input type="text" name="username" value="cpa-ops-admin" autocomplete="username" class="visually-hidden" tabindex="-1" aria-hidden="true">
-        <div class="field">
-          <label for="login-password">管理密码</label>
-          <div class="pw-row">
-            <input type="password" id="login-password" name="password" autocomplete="current-password" required enterkeyhint="done">
-            <button type="button" id="toggle-login-pw" class="btn-secondary" aria-pressed="false" aria-label="显示密码">显示</button>
+    <div class="login-shell">
+      <div class="card login-card">
+        <div class="login-header">
+          <div class="brand-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l7 4v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V7l7-4z"></path>
+              <path d="M9.5 12.2l1.8 1.8 3.6-3.8"></path>
+            </svg>
           </div>
+          <h1>CPA 运维助手</h1>
+          <p class="login-subtitle">使用与 CPA Manager Plus 相同的管理密码登录</p>
         </div>
-        <button id="login-submit" class="btn-primary" type="submit" style="width:100%;">登录</button>
-        <div id="login-status" role="status" aria-live="polite"></div>
-        <a href="/" class="back-link">← 返回 CPAMP 管理面板</a>
-      </form>
+        <form id="login-form" method="POST" action="/ops/api/login">
+          <input type="text" name="username" value="cpa-ops-admin" autocomplete="username" class="visually-hidden" tabindex="-1" aria-hidden="true">
+          <div class="field">
+            <label for="login-password">管理密码</label>
+            <div class="pw-row">
+              <input type="password" id="login-password" name="password" autocomplete="current-password" placeholder="请输入管理密码" required enterkeyhint="done">
+              <button type="button" id="toggle-login-pw" class="btn-secondary" aria-pressed="false" aria-label="显示密码">显示</button>
+            </div>
+          </div>
+          <button id="login-submit" class="btn-primary w-full" type="submit">登录控制台</button>
+          <div id="login-status" role="status" aria-live="polite"></div>
+        </form>
+        <hr class="feature-divider">
+        <div class="feature-chips" aria-label="功能概览">
+          <span class="feature-chip">一键更新与回滚</span>
+          <span class="feature-chip">服务状态与日志</span>
+          <span class="feature-chip">安全改密</span>
+        </div>
+      </div>
+      <a href="/" class="back-link">← 返回 CPAMP 管理面板</a>
     </div>
   </section>
 
   <main id="app-view" class="container" hidden>
     <header class="topbar">
-      <div>
-        <h1>CPA 运维与一键更新助手</h1>
-        <div class="muted" id="meta-line">加载中...</div>
+      <div class="topbar-brand">
+        <div class="brand-badge brand-badge-sm" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l7 4v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V7l7-4z"></path>
+            <path d="M9.5 12.2l1.8 1.8 3.6-3.8"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>CPA 运维与一键更新助手</h1>
+          <div class="muted" id="meta-line">加载中...</div>
+        </div>
       </div>
       <div class="btn-row">
         <a href="/" class="btn-link btn-secondary">← 返回 CPAMP 面板</a>
@@ -436,8 +87,8 @@
 
       <div class="grid-2" id="components-grid"></div>
 
-      <form id="proxy-form" style="margin-block-start:1rem; padding-top:1rem; border-top:1px solid var(--line);" novalidate>
-        <div class="field" style="margin-block-end:0.6rem;">
+      <form id="proxy-form" class="proxy-divider" novalidate>
+        <div class="field mb-sm">
           <label for="gh-proxy-input">GitHub 下载加速前缀（可选）</label>
           <span id="gh-proxy-hint" class="hint">国内或拉取 GitHub 慢的 VPS 可填写加速前缀（例如 https://ghfast.top），留空直连。</span>
           <div class="pw-row">
@@ -448,8 +99,8 @@
         <div id="proxy-status" role="status" aria-live="polite"></div>
       </form>
 
-      <div id="upgrade-log-wrap" hidden style="margin-block-start:1rem;">
-        <div class="section-head" style="margin-block-end:0.25rem;">
+      <div id="upgrade-log-wrap" class="mt-md" hidden>
+        <div class="section-head upgrade-head">
           <strong id="upgrade-log-title">升级实时日志</strong>
           <span id="upgrade-badge" class="badge badge-warn">执行中</span>
         </div>
@@ -492,7 +143,7 @@
 
     <section class="card">
       <h2>修改管理密码</h2>
-      <p class="muted" style="margin:0 0 1rem;">同步修改 CPAMP 管理面板与本运维页密码，并自动重启服务；<strong>不会改动 CPA_MANAGEMENT_KEY</strong>，避免触发 401 封禁。</p>
+      <p class="muted m-0 mb-md">同步修改 CPAMP 管理面板与本运维页密码，并自动重启服务；<strong>不会改动 CPA_MANAGEMENT_KEY</strong>，避免触发 401 封禁。</p>
       <form id="password-form" novalidate>
         <input type="text" name="username" value="cpa-ops-admin" autocomplete="username" class="visually-hidden" tabindex="-1" aria-hidden="true">
         <div class="grid-2">
@@ -515,7 +166,7 @@
 
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">
     <h1 id="confirm-title">确认重启服务？</h1>
-    <p id="confirm-desc" class="muted" style="margin:0;"></p>
+    <p id="confirm-desc" class="muted m-0"></p>
     <form method="dialog">
       <div class="dialog-actions">
         <button type="submit" value="cancel" class="btn-secondary" autofocus>取消</button>
@@ -524,472 +175,6 @@
     </form>
   </dialog>
 
-  <script>
-    (() => {
-      const CSRF_HEADERS = { 'X-Requested-With': 'cpa-ops' };
-      const loginView = document.getElementById('login-view');
-      const appView = document.getElementById('app-view');
-      const globalStatus = document.getElementById('global-status');
-      const confirmDialog = document.getElementById('confirm-dialog');
-      let activeES = null;
-      let pendingRestartService = null;
-
-      function setNotice(container, msg, kind = 'ok') {
-        container.textContent = '';
-        if (!msg) return;
-        const div = document.createElement('div');
-        div.className = 'notice notice-' + kind;
-        div.textContent = msg;
-        container.appendChild(div);
-      }
-
-      async function apiFetch(url, opts = {}) {
-        const method = (opts.method || 'GET').toUpperCase();
-        const headers = { ...(opts.headers || {}) };
-        if (method !== 'GET' && method !== 'HEAD') {
-          Object.assign(headers, CSRF_HEADERS);
-        }
-        if (opts.body !== undefined) {
-          headers['Content-Type'] = 'application/json';
-        }
-        const resp = await fetch(url, {
-          ...opts,
-          method,
-          headers,
-          body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-          credentials: 'same-origin',
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (resp.status === 401 && url !== '/ops/api/login' && url !== '/ops/api/password') {
-          showLogin();
-          throw new Error(data.error || '登录已过期');
-        }
-        return { ok: resp.ok, status: resp.status, data };
-      }
-
-      function showLogin() {
-        if (activeES) { activeES.close(); activeES = null; }
-        appView.hidden = true;
-        loginView.hidden = false;
-        document.getElementById('login-password').focus();
-      }
-
-      function showApp() {
-        loginView.hidden = true;
-        appView.hidden = false;
-        refreshStatus();
-      }
-
-      document.getElementById('toggle-login-pw').addEventListener('click', (e) => {
-        const btn = e.currentTarget;
-        const input = document.getElementById('login-password');
-        const showing = input.type === 'text';
-        input.type = showing ? 'password' : 'text';
-        btn.setAttribute('aria-pressed', showing ? 'false' : 'true');
-        btn.textContent = showing ? '显示' : '隐藏';
-      });
-
-      document.getElementById('login-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const btn = document.getElementById('login-submit');
-        const status = document.getElementById('login-status');
-        const pw = document.getElementById('login-password').value;
-        btn.disabled = true;
-        setNotice(status, '');
-        try {
-          const { ok, data } = await apiFetch('/ops/api/login', {
-            method: 'POST',
-            body: { password: pw },
-          });
-          if (!ok) {
-            setNotice(status, data.error || '登录失败', 'err');
-            return;
-          }
-          document.getElementById('login-password').value = '';
-          showApp();
-        } catch {
-          setNotice(status, '网络异常，请稍后重试', 'err');
-        } finally {
-          btn.disabled = false;
-        }
-      });
-
-      document.getElementById('logout-btn').addEventListener('click', async () => {
-        await apiFetch('/ops/api/logout', { method: 'POST' }).catch(() => {});
-        showLogin();
-      });
-
-      document.getElementById('refresh-all-btn').addEventListener('click', () => refreshStatus());
-
-      function renderStats(sys) {
-        const grid = document.getElementById('stats-grid');
-        grid.textContent = '';
-        document.getElementById('sys-arch').textContent = '架构：linux/' + sys.arch + ' · ' + sys.cpu_cores + ' 核';
-        const items = [
-          ['负载 (1/5/15m)', sys.load_1 + ' / ' + sys.load_5 + ' / ' + sys.load_15],
-          ['内存使用', sys.mem_used_mb + ' / ' + sys.mem_total_mb + ' MB (' + sys.mem_pct.toFixed(0) + '%)'],
-          ['磁盘使用 (/)', sys.disk_used_gb.toFixed(1) + ' / ' + sys.disk_total_gb.toFixed(1) + ' GB (' + sys.disk_pct.toFixed(0) + '%)'],
-          ['运行时长', sys.uptime],
-        ];
-        for (const [label, value] of items) {
-          const el = document.createElement('div');
-          el.className = 'stat';
-          const l = document.createElement('div');
-          l.className = 'stat-label';
-          l.textContent = label;
-          const v = document.createElement('div');
-          v.className = 'stat-value';
-          v.textContent = value;
-          el.append(l, v);
-          grid.appendChild(el);
-        }
-      }
-
-      function renderComponents(comps) {
-        const grid = document.getElementById('components-grid');
-        grid.textContent = '';
-        for (const c of comps) {
-          const box = document.createElement('div');
-          box.className = 'comp-box';
-
-          const head = document.createElement('div');
-          head.className = 'section-head';
-          head.style.marginBlockEnd = '0.45rem';
-          const title = document.createElement('strong');
-          title.textContent = c.name;
-          const badge = document.createElement('span');
-          if (c.breaking_major) {
-            badge.className = 'badge badge-err';
-            badge.textContent = '跨大版本（需手动迁移）';
-          } else if (c.update_available) {
-            badge.className = 'badge badge-warn';
-            badge.textContent = '有新版本';
-          } else {
-            badge.className = 'badge badge-ok';
-            badge.textContent = '已是最新';
-          }
-          head.append(title, badge);
-
-          const cur = document.createElement('div');
-          cur.className = 'muted mono';
-          cur.textContent = '当前：' + (c.current_version || 'unknown');
-
-          const latest = document.createElement('div');
-          latest.className = 'muted mono';
-          latest.textContent = '最新：' + (c.latest_version || '待检查');
-
-          box.append(head, cur, latest);
-
-          if (c.error) {
-            const err = document.createElement('div');
-            err.className = 'notice notice-warn';
-            err.textContent = c.error;
-            box.appendChild(err);
-          }
-
-          if (c.breaking_major) {
-            const warn = document.createElement('div');
-            warn.className = 'notice notice-err';
-            warn.textContent = '检测到 CPAMP 1.x -> 2.x 架构变更，已阻止自动覆盖以免损坏 SQLite 数据。';
-            box.appendChild(warn);
-          }
-
-          const actions = document.createElement('div');
-          actions.className = 'btn-row';
-          actions.style.marginBlockStart = '0.75rem';
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = c.update_available ? 'btn-primary' : 'btn-secondary';
-          btn.textContent = '更新 ' + c.name;
-          btn.disabled = c.breaking_major || !c.latest_version;
-          btn.addEventListener('click', () => startUpgrade(c.id, c.name));
-          actions.appendChild(btn);
-
-          box.appendChild(actions);
-          grid.appendChild(box);
-        }
-      }
-
-      function renderServices(services) {
-        const list = document.getElementById('services-list');
-        list.textContent = '';
-        for (const s of services) {
-          const row = document.createElement('div');
-          row.className = 'svc-row';
-
-          const left = document.createElement('div');
-          left.className = 'btn-row';
-          const name = document.createElement('strong');
-          name.className = 'mono';
-          name.textContent = s.name;
-          const badge = document.createElement('span');
-          badge.className = 'badge ' + (s.active ? 'badge-ok' : 'badge-err');
-          badge.textContent = s.state;
-          left.append(name, badge);
-
-          const right = document.createElement('div');
-          right.className = 'btn-row';
-          const logBtn = document.createElement('button');
-          logBtn.type = 'button';
-          logBtn.className = 'btn-secondary';
-          logBtn.textContent = '查看日志';
-          logBtn.addEventListener('click', () => {
-            document.getElementById('log-service').value = s.name;
-            loadLogs();
-          });
-          right.appendChild(logBtn);
-
-          if (s.restartable) {
-            const rBtn = document.createElement('button');
-            rBtn.type = 'button';
-            rBtn.className = 'btn-secondary';
-            rBtn.textContent = '重启';
-            rBtn.addEventListener('click', () => openRestartDialog(s.name));
-            right.appendChild(rBtn);
-          }
-
-          row.append(left, right);
-          list.appendChild(row);
-        }
-      }
-
-      function openRestartDialog(serviceName) {
-        pendingRestartService = serviceName;
-        document.getElementById('confirm-title').textContent = '确认重启 ' + serviceName + '？';
-        document.getElementById('confirm-desc').textContent = '重启期间正在进行的请求可能会短暂中断，通常 1–3 秒内恢复。';
-        confirmDialog.showModal();
-      }
-
-      confirmDialog.addEventListener('close', async () => {
-        const choice = confirmDialog.returnValue;
-        confirmDialog.returnValue = '';
-        const svc = pendingRestartService;
-        pendingRestartService = null;
-        if (choice !== 'confirm' || !svc) return;
-        setNotice(globalStatus, '正在重启 ' + svc + '...', 'warn');
-        try {
-          const { ok, data } = await apiFetch('/ops/api/services/restart', {
-            method: 'POST',
-            body: { service: svc },
-          });
-          if (!ok) {
-            setNotice(globalStatus, data.error || '重启失败', 'err');
-            return;
-          }
-          setNotice(globalStatus, svc + ' 已重启，当前状态：' + data.state, 'ok');
-          refreshStatus();
-        } catch (err) {
-          setNotice(globalStatus, err.message || '重启请求失败', 'err');
-        }
-      });
-
-      function attachUpgradeStream(jobId, label) {
-        if (activeES) { activeES.close(); activeES = null; }
-        const wrap = document.getElementById('upgrade-log-wrap');
-        const term = document.getElementById('upgrade-terminal');
-        const title = document.getElementById('upgrade-log-title');
-        const badge = document.getElementById('upgrade-badge');
-        wrap.hidden = false;
-        term.textContent = '';
-        title.textContent = '升级实时日志：' + label;
-        badge.className = 'badge badge-warn';
-        badge.textContent = '执行中';
-
-        const es = new EventSource('/ops/api/upgrade/stream?job_id=' + encodeURIComponent(jobId));
-        activeES = es;
-        const append = (ev) => {
-          term.textContent += '[' + ev.timestamp + '] ' + ev.message + '\n';
-          term.scrollTop = term.scrollHeight;
-        };
-        es.addEventListener('log', (e) => {
-          const ev = JSON.parse(e.data);
-          append(ev);
-        });
-        es.addEventListener('done', (e) => {
-          const ev = JSON.parse(e.data);
-          append(ev);
-          if (ev.success) {
-            badge.className = 'badge badge-ok';
-            badge.textContent = '升级成功';
-          } else if (ev.rollback) {
-            badge.className = 'badge badge-err';
-            badge.textContent = '已自动回滚';
-          } else {
-            badge.className = 'badge badge-err';
-            badge.textContent = '升级失败';
-          }
-          es.close();
-          activeES = null;
-          refreshStatus();
-        });
-        es.onerror = () => {
-          if (activeES === es) {
-            es.close();
-            activeES = null;
-          }
-        };
-      }
-
-      async function startUpgrade(componentId, name) {
-        setNotice(globalStatus, '');
-        try {
-          const { ok, data } = await apiFetch('/ops/api/upgrade', {
-            method: 'POST',
-            body: { component: componentId },
-          });
-          if (!ok) {
-            setNotice(globalStatus, data.error || '启动升级失败', 'err');
-            return;
-          }
-          attachUpgradeStream(data.job_id, name);
-        } catch (err) {
-          setNotice(globalStatus, err.message || '升级请求失败', 'err');
-        }
-      }
-
-      async function refreshStatus() {
-        try {
-          const { ok, data } = await apiFetch('/ops/api/status');
-          if (!ok) {
-            setNotice(globalStatus, data.error || '加载状态失败', 'err');
-            return;
-          }
-          const domainText = data.panel_domain || data.api_domain || '纯 IP 模式';
-          document.getElementById('meta-line').textContent = '站点：' + domainText + ' · cpa-ops ' + data.ops_version;
-          document.getElementById('checked-at').textContent = data.checked_at ? ('上次检查：' + new Date(data.checked_at).toLocaleString()) : '尚未检查';
-          document.getElementById('gh-proxy-input').value = data.gh_proxy || '';
-          renderStats(data.system);
-          renderComponents(data.components || []);
-          renderServices(data.services || []);
-          if (data.current_job && data.current_job.running && !activeES) {
-            attachUpgradeStream(data.current_job.id, data.current_job.component);
-          }
-        } catch {
-          // 401 already switches to login
-        }
-      }
-
-      document.getElementById('check-updates-btn').addEventListener('click', async (e) => {
-        const btn = e.currentTarget;
-        btn.disabled = true;
-        setNotice(globalStatus, '');
-        try {
-          const { ok, data } = await apiFetch('/ops/api/check-updates', { method: 'POST' });
-          if (!ok) {
-            setNotice(globalStatus, data.error || '检查更新失败', 'err');
-            return;
-          }
-          if (data.warning) setNotice(globalStatus, data.warning, 'warn');
-          else setNotice(globalStatus, '已完成最新版本号检查。', 'ok');
-          renderComponents(data.components || []);
-          document.getElementById('checked-at').textContent = '上次检查：' + new Date(data.checked_at).toLocaleString();
-        } catch (err) {
-          setNotice(globalStatus, err.message || '检查更新失败', 'err');
-        } finally {
-          btn.disabled = false;
-        }
-      });
-
-      document.getElementById('proxy-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const status = document.getElementById('proxy-status');
-        const val = document.getElementById('gh-proxy-input').value.trim();
-        try {
-          const { ok, data } = await apiFetch('/ops/api/settings/gh-proxy', {
-            method: 'POST',
-            body: { gh_proxy: val },
-          });
-          if (!ok) {
-            setNotice(status, data.error || '保存失败', 'err');
-            return;
-          }
-          setNotice(status, data.gh_proxy ? ('已启用加速前缀：' + data.gh_proxy) : '已恢复 GitHub 直连。', 'ok');
-        } catch (err) {
-          setNotice(status, err.message || '保存失败', 'err');
-        }
-      });
-
-      document.getElementById('self-check-btn').addEventListener('click', async () => {
-        const list = document.getElementById('self-check-results');
-        list.hidden = false;
-        list.textContent = '';
-        try {
-          const { ok, data } = await apiFetch('/ops/api/self-check', { method: 'POST' });
-          if (!ok) return;
-          for (const item of data.results || []) {
-            const li = document.createElement('li');
-            li.className = 'check-item';
-            const left = document.createElement('span');
-            left.textContent = item.name + ' — ' + item.detail;
-            const badge = document.createElement('span');
-            badge.className = 'badge ' + (item.ok ? 'badge-ok' : 'badge-err');
-            badge.textContent = item.status;
-            li.append(left, badge);
-            list.appendChild(li);
-          }
-        } catch (err) {
-          setNotice(globalStatus, err.message || '自检失败', 'err');
-        }
-      });
-
-      async function loadLogs() {
-        const svc = document.getElementById('log-service').value;
-        const lines = document.getElementById('log-lines').value;
-        const term = document.getElementById('logs-terminal');
-        term.textContent = '正在加载 ' + svc + ' 日志...';
-        try {
-          const { ok, data } = await apiFetch('/ops/api/logs?service=' + encodeURIComponent(svc) + '&lines=' + encodeURIComponent(lines));
-          term.textContent = ok ? (data.logs || '（暂无日志）') : (data.error || '加载失败');
-        } catch (err) {
-          term.textContent = err.message || '加载失败';
-        }
-      }
-      document.getElementById('load-logs-btn').addEventListener('click', loadLogs);
-
-      document.getElementById('password-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const form = e.currentTarget;
-        const status = document.getElementById('pw-status');
-        const btn = document.getElementById('pw-submit-btn');
-        const newPw = document.getElementById('new-password');
-        if (!newPw.checkValidity()) {
-          newPw.setAttribute('aria-invalid', 'true');
-          newPw.focus();
-          setNotice(status, '请检查新密码格式要求。', 'err');
-          return;
-        }
-        btn.disabled = true;
-        setNotice(status, '正在同步更新 CPAMP 面板与运维页密码...', 'warn');
-        try {
-          const { ok, data } = await apiFetch('/ops/api/password', {
-            method: 'POST',
-            body: {
-              old_password: document.getElementById('old-password').value,
-              new_password: newPw.value,
-            },
-          });
-          if (!ok) {
-            setNotice(status, data.error || '改密失败', 'err');
-            return;
-          }
-          form.reset();
-          setNotice(status, data.message || '密码已更新，即将跳转登录页...', 'ok');
-          setTimeout(() => showLogin(), 2000);
-        } catch (err) {
-          setNotice(status, err.message || '改密请求失败', 'err');
-        } finally {
-          btn.disabled = false;
-        }
-      });
-
-      // Boot
-      apiFetch('/ops/api/me')
-        .then(({ data }) => {
-          if (data && data.authenticated) showApp();
-          else showLogin();
-        })
-        .catch(() => showLogin());
-    })();
-  </script>
+  <script type="module" src="./assets/app.js"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -15,33 +16,41 @@ import (
 )
 
 type Server struct {
-	envFile    string
-	stackDir   string
-	htmlBytes  []byte
-	components []ComponentSpec
-	auth       *AuthManager
-	versions   *VersionManager
-	updater    *UpgradeManager
-	cpampProxy http.Handler
+	envFile     string
+	stackDir    string
+	webFS       fs.FS
+	indexHTML   []byte
+	assetServer http.Handler
+	components  []ComponentSpec
+	auth        *AuthManager
+	versions    *VersionManager
+	updater     *UpgradeManager
+	cpampProxy  http.Handler
 
 	envMu sync.RWMutex
 	env   map[string]string
 }
 
-func NewServer(envFile, stackDir, cpampURL string, htmlBytes []byte, components []ComponentSpec, env map[string]string, auth *AuthManager, versions *VersionManager) (*Server, error) {
+func NewServer(envFile, stackDir, cpampURL string, webFS fs.FS, components []ComponentSpec, env map[string]string, auth *AuthManager, versions *VersionManager) (*Server, error) {
+	indexHTML, err := fs.ReadFile(webFS, "index.html")
+	if err != nil {
+		return nil, fmt.Errorf("read index.html: %w", err)
+	}
 	proxy, err := newCPAMPProxy(cpampURL)
 	if err != nil {
 		return nil, err
 	}
 	s := &Server{
-		envFile:    envFile,
-		stackDir:   stackDir,
-		htmlBytes:  htmlBytes,
-		components: components,
-		auth:       auth,
-		versions:   versions,
-		cpampProxy: proxy,
-		env:        env,
+		envFile:     envFile,
+		stackDir:    stackDir,
+		webFS:       webFS,
+		indexHTML:   indexHTML,
+		assetServer: http.StripPrefix("/ops/", http.FileServer(http.FS(webFS))),
+		components:  components,
+		auth:        auth,
+		versions:    versions,
+		cpampProxy:  proxy,
+		env:         env,
 	}
 	s.updater = NewUpgradeManager(stackDir, versions, s.getGHProxy, s.getSecrets)
 	return s, nil
@@ -83,6 +92,7 @@ func (s *Server) Routes() http.Handler {
 		http.Redirect(w, r, "/ops/", http.StatusPermanentRedirect)
 	})
 	mux.HandleFunc("GET /ops/", s.handleIndex)
+	mux.HandleFunc("GET /ops/assets/", s.handleAsset)
 	mux.HandleFunc("GET /ops/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
@@ -141,8 +151,17 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_, _ = w.Write(s.htmlBytes)
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	_, _ = w.Write(s.indexHTML)
+}
+
+func (s *Server) handleAsset(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	s.assetServer.ServeHTTP(w, r)
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
