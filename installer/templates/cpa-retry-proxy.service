@@ -1,0 +1,15 @@
+[Unit]
+Description=CPA 400 Encrypted Reasoning Retry Proxy
+After=network-online.target cliproxy.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/cpa-stack/retry-proxy
+ExecStart=/opt/cpa-stack/retry-proxy/cpa-retry-proxy -listen 127.0.0.1:8327 -target http://127.0.0.1:8317
+Restart=always
+RestartSec=2
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

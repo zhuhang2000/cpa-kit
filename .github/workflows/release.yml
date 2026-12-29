@@ -1,0 +1,67 @@
+name: Release cpa-kit
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Build version label (manual test build; does not create a Release)'
+        required: false
+        default: 'v0.0.0-dev'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Test cf-dns-worker
+        working-directory: cf-dns-worker
+        run: npm test
+
+      - name: Check installer shell scripts
+        run: |
+          bash -n installer/install.sh
+          bash -n installer/build-release.sh
+
+      - name: Test cpa-retry-proxy
+        working-directory: cpa-retry-proxy
+        run: go test -v ./...
+
+      - name: Test cpa-ops
+        working-directory: cpa-ops
+        run: go test -v ./...
+
+      - name: Cross-compile release artifacts
+        env:
+          BUILD_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.version }}
+        run: |
+          chmod +x installer/build-release.sh installer/install.sh
+          ./installer/build-release.sh --version "${BUILD_VERSION}"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.tar.gz
+            dist/install.sh
+            dist/manifest.json
+            dist/checksums.txt

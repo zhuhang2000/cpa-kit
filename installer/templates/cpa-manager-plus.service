@@ -1,0 +1,23 @@
+[Unit]
+Description=CPA Manager Plus
+After=network-online.target cliproxy.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/cpa-stack/cpamp
+EnvironmentFile=/etc/cpa-stack.env
+Environment="CPA_MANAGER_CONFIG=/opt/cpa-stack/cpamp/config.json"
+Environment="USAGE_DATA_DIR=/opt/cpa-stack/cpamp/data"
+Environment="USAGE_DB_PATH=/opt/cpa-stack/cpamp/data/usage.sqlite"
+Environment="CPA_MANAGER_DATA_KEY_PATH=/opt/cpa-stack/cpamp/data/data.key"
+Environment="CPA_UPSTREAM_URL="
+Environment="CPA_MANAGEMENT_KEY="
+Environment="CPA_MANAGEMENT_KEY_FILE="
+ExecStart=/opt/cpa-stack/cpamp/cpa-manager-plus
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

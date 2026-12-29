@@ -1,0 +1,29 @@
+# 1. CPA API 专用域名（仅暴露 /v1/*，其余一律 404，彻底隐藏后台）
+{$API_DOMAIN} {
+    @v1 path /v1/*
+    handle @v1 {
+        reverse_proxy 127.0.0.1:8327 {
+            flush_interval -1
+            transport http {
+                dial_timeout 5s
+                response_header_timeout 300s
+            }
+        }
+    }
+    handle {
+        respond "Not Found" 404
+    }
+}
+
+# 2. 管理面板 + 运维更新页域名
+{$PANEL_DOMAIN} {
+    redir /ops /ops/ 308
+    handle /ops/* {
+        reverse_proxy 127.0.0.1:18320 {
+            flush_interval -1
+        }
+    }
+    handle {
+        reverse_proxy 127.0.0.1:18317
+    }
+}
