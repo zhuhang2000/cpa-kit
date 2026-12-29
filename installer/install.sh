@@ -513,13 +513,10 @@ render_template() {
 
 {$PANEL_DOMAIN} {
     redir /ops /ops/ 308
-    handle /ops/* {
+    handle {
         reverse_proxy 127.0.0.1:18320 {
             flush_interval -1
         }
-    }
-    handle {
-        reverse_proxy 127.0.0.1:18317
     }
 }
 EOF
@@ -537,13 +534,10 @@ EOF
             }
         }
     }
-    handle /ops/* {
+    handle {
         reverse_proxy 127.0.0.1:18320 {
             flush_interval -1
         }
-    }
-    handle {
-        reverse_proxy 127.0.0.1:18317
     }
 }
 EOF
@@ -561,13 +555,10 @@ EOF
             }
         }
     }
-    handle /ops/* {
+    handle {
         reverse_proxy 127.0.0.1:18320 {
             flush_interval -1
         }
-    }
-    handle {
-        reverse_proxy 127.0.0.1:18317
     }
 }
 EOF

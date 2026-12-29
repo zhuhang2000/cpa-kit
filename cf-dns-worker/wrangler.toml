@@ -2,15 +2,13 @@ name = "cpa-dns-portal"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
 
-# 绑定自定义域名（在 Cloudflare 控制台或取消注释并替换域名）
-# routes = [
-#   { pattern = "dns.openclaw-deploy.top", custom_domain = true }
-# ]
+routes = [
+  { pattern = "dns.openclaw-deploy.top", custom_domain = true }
+]
 
 [[kv_namespaces]]
 binding = "SUBDOMAIN_KV"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
-# preview_id = "REPLACE_WITH_PREVIEW_KV_NAMESPACE_ID"
+id = "66effb41568441f4b153fb2d25684bb2"
 
 [vars]
 ROOT_DOMAIN = "openclaw-deploy.top"

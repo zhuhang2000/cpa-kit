@@ -22,12 +22,17 @@ type Server struct {
 	auth       *AuthManager
 	versions   *VersionManager
 	updater    *UpgradeManager
+	cpampProxy http.Handler
 
 	envMu sync.RWMutex
 	env   map[string]string
 }
 
-func NewServer(envFile, stackDir string, htmlBytes []byte, components []ComponentSpec, env map[string]string, auth *AuthManager, versions *VersionManager) *Server {
+func NewServer(envFile, stackDir, cpampURL string, htmlBytes []byte, components []ComponentSpec, env map[string]string, auth *AuthManager, versions *VersionManager) (*Server, error) {
+	proxy, err := newCPAMPProxy(cpampURL)
+	if err != nil {
+		return nil, err
+	}
 	s := &Server{
 		envFile:    envFile,
 		stackDir:   stackDir,
@@ -35,10 +40,11 @@ func NewServer(envFile, stackDir string, htmlBytes []byte, components []Componen
 		components: components,
 		auth:       auth,
 		versions:   versions,
+		cpampProxy: proxy,
 		env:        env,
 	}
 	s.updater = NewUpgradeManager(stackDir, versions, s.getGHProxy, s.getSecrets)
-	return s
+	return s, nil
 }
 
 func (s *Server) getEnv(key string) string {
@@ -93,7 +99,14 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /ops/api/self-check", s.requireAuth(true, s.handleSelfCheck))
 	mux.HandleFunc("POST /ops/api/password", s.requireAuth(true, s.handleChangePassword))
 
-	return withSecurityHeaders(mux)
+	opsHandler := withSecurityHeaders(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ops" || strings.HasPrefix(r.URL.Path, "/ops/") {
+			opsHandler.ServeHTTP(w, r)
+			return
+		}
+		s.cpampProxy.ServeHTTP(w, r)
+	})
 }
 
 func withSecurityHeaders(next http.Handler) http.Handler {

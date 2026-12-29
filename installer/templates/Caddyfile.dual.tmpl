@@ -15,15 +15,12 @@
     }
 }
 
-# 2. 管理面板 + 运维更新页域名
+# 2. 管理面板 + 运维更新页域名（统一经 cpa-ops 反代 CPAMP 并注入「运维与更新」悬浮按钮）
 {$PANEL_DOMAIN} {
     redir /ops /ops/ 308
-    handle /ops/* {
+    handle {
         reverse_proxy 127.0.0.1:18320 {
             flush_interval -1
         }
-    }
-    handle {
-        reverse_proxy 127.0.0.1:18317
     }
 }

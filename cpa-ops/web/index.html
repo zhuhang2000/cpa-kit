@@ -186,11 +186,11 @@
     }
     .pw-row input { flex: 1; min-width: 0; }
 
-    input:is(:user-invalid, .user-invalid-fallback) {
+    #password-form input:is(:user-invalid, .user-invalid-fallback) {
       border-color: var(--danger);
       background: var(--danger-bg);
     }
-    input:is(:user-valid, .user-valid-fallback) {
+    #password-form input:is(:user-valid, .user-valid-fallback) {
       border-color: var(--ok);
     }
     .error-msg {
@@ -198,11 +198,11 @@
       color: var(--danger);
       font-size: 0.85rem;
     }
-    input:is(:user-invalid, .user-invalid-fallback) + .error-msg {
+    #password-form input:is(:user-invalid, .user-invalid-fallback) + .error-msg {
       display: block;
     }
 
-    button {
+    button, .btn-link {
       font: inherit;
       font-size: 0.9rem;
       font-weight: 600;
@@ -211,12 +211,29 @@
       border-radius: 0.45rem;
       cursor: pointer;
       border: 1px solid transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
     }
     button:disabled { opacity: 0.6; cursor: wait; }
 
-    button:focus-visible, input:focus-visible, select:focus-visible {
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
       outline: 3px solid var(--brand);
       outline-offset: 2px;
+    }
+
+    .back-link {
+      display: block;
+      margin-block-start: 0.9rem;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.875rem;
+      text-decoration: none;
+    }
+    .back-link:hover {
+      color: var(--brand);
+      text-decoration: underline;
     }
 
     .btn-primary {
@@ -380,6 +397,7 @@
         </div>
         <button id="login-submit" class="btn-primary" type="submit" style="width:100%;">登录</button>
         <div id="login-status" role="status" aria-live="polite"></div>
+        <a href="/" class="back-link">← 返回 CPAMP 管理面板</a>
       </form>
     </div>
   </section>
@@ -391,6 +409,7 @@
         <div class="muted" id="meta-line">加载中...</div>
       </div>
       <div class="btn-row">
+        <a href="/" class="btn-link btn-secondary">← 返回 CPAMP 面板</a>
         <button type="button" id="refresh-all-btn" class="btn-secondary">刷新状态</button>
         <button type="button" id="logout-btn" class="btn-secondary">退出登录</button>
       </div>

@@ -4,8 +4,12 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -171,5 +175,130 @@ func TestExtractBinaryFromTarGzAndChecksum(t *testing.T) {
 	sumText := fakeSum + "  CLIProxyAPI_8.1.40_linux_amd64.tar.gz\n"
 	if parseChecksum(sumText, "CLIProxyAPI_8.1.40_linux_amd64.tar.gz") != fakeSum {
 		t.Fatal("parseChecksum failed")
+	}
+}
+
+func TestCPAMPProxyInjectsButtonAndHandlesETagAndRouting(t *testing.T) {
+	const rawHTML = `<!doctype html><html><head><title>CPAMP</title></head><body><div id="root"></div></body></html>`
+	var upstreamHits int
+	var lastIfNoneMatch string
+	var lastAcceptEncoding string
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits++
+		lastIfNoneMatch = r.Header.Get("If-None-Match")
+		lastAcceptEncoding = r.Header.Get("Accept-Encoding")
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Location", "/management.html")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+		case "/management.html":
+			w.Header().Set("ETag", `"abc123"`)
+			w.Header().Set("Accept-Ranges", "bytes")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if lastIfNoneMatch == `"abc123"` {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			_, _ = w.Write([]byte(rawHTML))
+		case "/gzip.html":
+			var buf bytes.Buffer
+			gw := gzip.NewWriter(&buf)
+			_, _ = gw.Write([]byte(rawHTML))
+			_ = gw.Close()
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Encoding", "gzip")
+			_, _ = w.Write(buf.Bytes())
+		case "/api/ping":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"pong":true}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+
+	am, err := NewAuthManager("InitialSecret123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stackDir := t.TempDir()
+	vm := NewVersionManager(stackDir, defaultComponents())
+	srv, err := NewServer(filepath.Join(stackDir, "cpa-stack.env"), stackDir, upstream.URL, []byte("<html>ops</html>"), defaultComponents(), map[string]string{}, am, vm)
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	handler := srv.Routes()
+
+	// 1. /ops/health handled directly by cpa-ops, never forwarded to CPAMP
+	recOps := httptest.NewRecorder()
+	reqOps := httptest.NewRequest(http.MethodGet, "/ops/health", nil)
+	handler.ServeHTTP(recOps, reqOps)
+	if recOps.Code != http.StatusOK || upstreamHits != 0 {
+		t.Fatalf("expected /ops/health handled locally (200, 0 upstream hits), got %d hits=%d", recOps.Code, upstreamHits)
+	}
+
+	// 2. 307 redirect passed through untouched
+	recRoot := httptest.NewRecorder()
+	reqRoot := httptest.NewRequest(http.MethodGet, "/", nil)
+	handler.ServeHTTP(recRoot, reqRoot)
+	if recRoot.Code != http.StatusTemporaryRedirect || recRoot.Header().Get("Location") != "/management.html" {
+		t.Fatalf("unexpected redirect: %d location=%q", recRoot.Code, recRoot.Header().Get("Location"))
+	}
+
+	// 3. Plain HTML with stale (untagged) If-None-Match gets busted -> 200 injected + tagged ETag
+	recHTML := httptest.NewRecorder()
+	reqHTML := httptest.NewRequest(http.MethodGet, "/management.html", nil)
+	reqHTML.Header.Set("If-None-Match", `"abc123"`)
+	reqHTML.Header.Set("Accept-Encoding", "gzip")
+	handler.ServeHTTP(recHTML, reqHTML)
+	if recHTML.Code != http.StatusOK {
+		t.Fatalf("expected 200 for stale ETag, got %d", recHTML.Code)
+	}
+	if lastIfNoneMatch != "" || lastAcceptEncoding != "" {
+		t.Fatalf("expected stale If-None-Match and Accept-Encoding stripped, got inm=%q ae=%q", lastIfNoneMatch, lastAcceptEncoding)
+	}
+	bodyHTML := recHTML.Body.String()
+	if !strings.Contains(bodyHTML, `id="cpa-ops-fab"`) || !strings.Contains(bodyHTML, `href="/ops/"`) {
+		t.Fatalf("expected injected floating button in HTML")
+	}
+	if strings.Index(bodyHTML, `id="cpa-ops-fab"`) > strings.LastIndex(bodyHTML, "</body>") {
+		t.Fatalf("floating button must be placed before </body>")
+	}
+	if gotCL := recHTML.Header().Get("Content-Length"); gotCL != strconv.Itoa(len(bodyHTML)) {
+		t.Fatalf("Content-Length mismatch: header=%q bodyLen=%d", gotCL, len(bodyHTML))
+	}
+	if recHTML.Header().Get("Accept-Ranges") != "" {
+		t.Fatalf("Accept-Ranges should be removed on injected HTML")
+	}
+	wantETag := `"abc123` + opsETagSuffix + `"`
+	if recHTML.Header().Get("ETag") != wantETag {
+		t.Fatalf("expected ETag %s, got %q", wantETag, recHTML.Header().Get("ETag"))
+	}
+
+	// 4. Tagged If-None-Match hits upstream 304 and re-tags response ETag
+	rec304 := httptest.NewRecorder()
+	req304 := httptest.NewRequest(http.MethodGet, "/management.html", nil)
+	req304.Header.Set("If-None-Match", wantETag)
+	handler.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified || rec304.Header().Get("ETag") != wantETag {
+		t.Fatalf("expected 304 with tagged ETag %s, got %d etag=%q", wantETag, rec304.Code, rec304.Header().Get("ETag"))
+	}
+
+	// 5. Gzipped HTML is decoded, injected, and returned uncompressed
+	recGz := httptest.NewRecorder()
+	reqGz := httptest.NewRequest(http.MethodGet, "/gzip.html", nil)
+	handler.ServeHTTP(recGz, reqGz)
+	gzBody, _ := io.ReadAll(recGz.Body)
+	if recGz.Code != http.StatusOK || recGz.Header().Get("Content-Encoding") != "" || !strings.Contains(string(gzBody), `id="cpa-ops-fab"`) {
+		t.Fatalf("gzip injection failed: code=%d enc=%q", recGz.Code, recGz.Header().Get("Content-Encoding"))
+	}
+
+	// 6. JSON API response passed through completely untouched
+	recJSON := httptest.NewRecorder()
+	reqJSON := httptest.NewRequest(http.MethodGet, "/api/ping", nil)
+	handler.ServeHTTP(recJSON, reqJSON)
+	if recJSON.Code != http.StatusOK || recJSON.Body.String() != `{"pong":true}` {
+		t.Fatalf("JSON passthrough mismatch: %d %q", recJSON.Code, recJSON.Body.String())
 	}
 }

@@ -7,3 +7,5 @@ node_modules/
 *.tar.gz
 cpa-ops/cpa-ops
 cpa-retry-proxy/cpa-retry-proxy
+
+docs/

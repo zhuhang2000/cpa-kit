@@ -10,12 +10,9 @@
             }
         }
     }
-    handle /ops/* {
+    handle {
         reverse_proxy 127.0.0.1:18320 {
             flush_interval -1
         }
-    }
-    handle {
-        reverse_proxy 127.0.0.1:18317
     }
 }

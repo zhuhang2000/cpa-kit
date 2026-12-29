@@ -48,6 +48,7 @@ func defaultComponents() []ComponentSpec {
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:18320", "listen address")
+	cpampURL := flag.String("cpamp-url", "http://127.0.0.1:18317", "upstream CPA Manager Plus URL")
 	envFile := flag.String("env-file", "/etc/cpa-stack.env", "path to cpa-stack env file")
 	stackDir := flag.String("stack-dir", "/opt/cpa-stack", "path to cpa-stack root directory")
 	showVersion := flag.Bool("version", false, "print version and exit")
@@ -87,7 +88,10 @@ func main() {
 	defer stop()
 	versions.StartBackgroundLoop(ctx)
 
-	server := NewServer(*envFile, *stackDir, htmlBytes, components, env, auth, versions)
+	server, err := NewServer(*envFile, *stackDir, *cpampURL, htmlBytes, components, env, auth, versions)
+	if err != nil {
+		log.Fatalf("init server: %v", err)
+	}
 	httpSrv := &http.Server{
 		Addr:              *listen,
 		Handler:           server.Routes(),
@@ -97,7 +101,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("cpa-ops %s listening on %s (stack=%s)", Version, *listen, *stackDir)
+		log.Printf("cpa-ops %s listening on %s (cpamp=%s, stack=%s)", Version, *listen, *cpampURL, *stackDir)
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("http server error: %v", err)
 		}
