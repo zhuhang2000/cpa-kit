@@ -25,11 +25,12 @@ const (
 )
 
 type LogEvent struct {
-	Type      string `json:"type"` // "log" | "done"
-	Message   string `json:"message"`
-	Timestamp string `json:"timestamp"`
-	Success   bool   `json:"success,omitempty"`
-	Rollback  bool   `json:"rollback,omitempty"`
+	Type       string `json:"type"` // "log" | "done"
+	Message    string `json:"message"`
+	Timestamp  string `json:"timestamp"`
+	Success    bool   `json:"success,omitempty"`
+	Rollback   bool   `json:"rollback,omitempty"`
+	Restarting bool   `json:"restarting,omitempty"`
 }
 
 type UpgradeJobSummary struct {
@@ -68,13 +69,14 @@ func newUpgradeJob(id, component, targetVer string) *UpgradeJob {
 	}
 }
 
-func (j *UpgradeJob) emit(evType, msg string, success, rollback bool) {
+func (j *UpgradeJob) emit(evType, msg string, success, rollback, restarting bool) {
 	ev := LogEvent{
-		Type:      evType,
-		Message:   msg,
-		Timestamp: time.Now().Format("15:04:05"),
-		Success:   success,
-		Rollback:  rollback,
+		Type:       evType,
+		Message:    msg,
+		Timestamp:  time.Now().Format("15:04:05"),
+		Success:    success,
+		Rollback:   rollback,
+		Restarting: restarting,
 	}
 	j.mu.Lock()
 	j.logs = append(j.logs, ev)
@@ -107,11 +109,15 @@ func (j *UpgradeJob) emit(evType, msg string, success, rollback bool) {
 }
 
 func (j *UpgradeJob) logf(format string, args ...any) {
-	j.emit("log", fmt.Sprintf(format, args...), false, false)
+	j.emit("log", fmt.Sprintf(format, args...), false, false, false)
 }
 
 func (j *UpgradeJob) finish(success, rollback bool, msg string) {
-	j.emit("done", msg, success, rollback)
+	j.emit("done", msg, success, rollback, false)
+}
+
+func (j *UpgradeJob) finishWithRestart(msg string) {
+	j.emit("done", msg, true, false, true)
 }
 
 func (j *UpgradeJob) subscribe() ([]LogEvent, chan LogEvent, bool) {
@@ -278,7 +284,14 @@ func (um *UpgradeManager) runUpgrade(job *UpgradeJob, spec ComponentSpec, rel Re
 	// 停止线上服务前先试跑版本/帮助参数，确认二进制架构与动态库正常
 	if len(spec.CheckArgs) > 0 {
 		job.logf("执行预检: %s %s", spec.BinaryName, strings.Join(spec.CheckArgs, " "))
-		if _, err := runWithTimeout(5*time.Second, newPath, spec.CheckArgs...); err != nil {
+		out, err := runWithTimeout(5*time.Second, newPath, spec.CheckArgs...)
+		if spec.SelfUpdate {
+			if err != nil || strings.TrimSpace(out) == "" {
+				job.finish(false, false, fmt.Sprintf("自更新预检失败（%v），已中止覆盖以保护当前服务", err))
+				return
+			}
+			job.logf("预检通过: %s", strings.TrimSpace(out))
+		} else if err != nil {
 			job.logf("警告：预检命令返回非零状态 (%v)，继续校验可执行性...", err)
 			info, statErr := os.Stat(newPath)
 			if statErr != nil || info.Size() == 0 {
@@ -297,6 +310,27 @@ func (um *UpgradeManager) runUpgrade(job *UpgradeJob, spec ComponentSpec, rel Re
 			return
 		}
 		hasBackup = true
+	}
+
+	// 自更新模式不可提前 systemctl stop 自己（否则会杀死当前进程导致替换中断）
+	if spec.SelfUpdate {
+		job.logf("原子替换运行中的 %s 二进制并写入 .version (%s)", spec.BinaryName, rel.Version)
+		if err := os.Rename(newPath, destPath); err != nil {
+			job.finish(false, false, "替换二进制失败: "+err.Error())
+			return
+		}
+		if err := os.Chmod(destPath, 0o755); err != nil {
+			job.logf("警告：chmod 失败: %v", err)
+		}
+		if err := writeFileAtomic(versionFile, []byte(rel.Version+"\n"), 0o644); err != nil {
+			job.logf("警告：写入 .version 失败: %v", err)
+		}
+		job.finishWithRestart(fmt.Sprintf("%s 已替换为 %s，服务将在 1 秒后平滑重启，页面自动重连", spec.Name, rel.Version))
+		go func() {
+			time.Sleep(800 * time.Millisecond)
+			_ = runSystemctlNoBlock(15*time.Second, "restart", spec.Service)
+		}()
+		return
 	}
 
 	job.logf("停止服务 %s ...", spec.Service)

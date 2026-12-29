@@ -22,7 +22,11 @@ var Version = "dev"
 //go:embed web
 var embeddedWeb embed.FS
 
-func defaultComponents() []ComponentSpec {
+func defaultComponents(kitRepoOpt ...string) []ComponentSpec {
+	kitRepo := "zhuhang2000/cpa-kit"
+	if len(kitRepoOpt) > 0 && strings.TrimSpace(kitRepoOpt[0]) != "" {
+		kitRepo = strings.TrimSpace(kitRepoOpt[0])
+	}
 	return []ComponentSpec{
 		{
 			ID:         "cliproxy",
@@ -43,6 +47,32 @@ func defaultComponents() []ComponentSpec {
 			Service:    "cpa-manager-plus",
 			HealthAddr: "127.0.0.1:18317",
 			CheckArgs:  []string{"-v"},
+		},
+		{
+			ID:           "cpa-ops",
+			Name:         "CPA 运维助手",
+			Repo:         kitRepo,
+			AssetPrefix:  "cpa-ops_",
+			DirName:      "ops",
+			BinaryName:   "cpa-ops",
+			Service:      "cpa-ops",
+			HealthAddr:   "127.0.0.1:18320",
+			CheckArgs:    []string{"-version"},
+			SelfUpdate:   true,
+			UseKitMirror: true,
+		},
+		{
+			ID:           "cpa-retry-proxy",
+			Name:         "CPA 400 重试代理",
+			Repo:         kitRepo,
+			AssetPrefix:  "cpa-retry-proxy_",
+			DirName:      "retry-proxy",
+			BinaryName:   "cpa-retry-proxy",
+			Service:      "cpa-retry-proxy",
+			HealthAddr:   "127.0.0.1:8327",
+			CheckArgs:    nil,
+			SelfUpdate:   false,
+			UseKitMirror: true,
 		},
 	}
 }
@@ -82,8 +112,8 @@ func main() {
 		log.Fatalf("init auth manager: %v", err)
 	}
 
-	components := defaultComponents()
-	versions := NewVersionManager(*stackDir, components)
+	components := defaultComponents(env["CPA_KIT_REPO"])
+	versions := NewVersionManager(*stackDir, components, env["CPA_KIT_RELEASE_BASE"])
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

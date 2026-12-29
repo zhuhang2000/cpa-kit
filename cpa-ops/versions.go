@@ -31,14 +31,27 @@ var (
 )
 
 type ComponentSpec struct {
-	ID         string
-	Name       string
-	Repo       string
-	DirName    string
-	BinaryName string
-	Service    string
-	HealthAddr string
-	CheckArgs  []string
+	ID           string
+	Name         string
+	Repo         string
+	AssetPrefix  string
+	DirName      string
+	BinaryName   string
+	Service      string
+	HealthAddr   string
+	CheckArgs    []string
+	SelfUpdate   bool
+	UseKitMirror bool
+}
+
+type kitManifest struct {
+	Version    string `json:"version"`
+	Components map[string]struct {
+		Version string `json:"version"`
+		Assets  map[string]struct {
+			File string `json:"file"`
+		} `json:"assets"`
+	} `json:"components"`
 }
 
 type githubAsset struct {
@@ -85,16 +98,21 @@ type ComponentStatus struct {
 }
 
 type VersionManager struct {
-	mu         sync.RWMutex
-	stackDir   string
-	cachePath  string
-	components []ComponentSpec
-	cache      VersionCache
-	client     *http.Client
-	apiBase    string
+	mu             sync.RWMutex
+	stackDir       string
+	cachePath      string
+	components     []ComponentSpec
+	cache          VersionCache
+	client         *http.Client
+	apiBase        string
+	kitReleaseBase string
 }
 
-func NewVersionManager(stackDir string, components []ComponentSpec) *VersionManager {
+func NewVersionManager(stackDir string, components []ComponentSpec, kitReleaseBaseOpt ...string) *VersionManager {
+	kitBase := ""
+	if len(kitReleaseBaseOpt) > 0 {
+		kitBase = strings.TrimRight(strings.TrimSpace(kitReleaseBaseOpt[0]), "/")
+	}
 	vm := &VersionManager{
 		stackDir:   stackDir,
 		cachePath:  filepath.Join(stackDir, "ops", "version-cache.json"),
@@ -105,7 +123,8 @@ func NewVersionManager(stackDir string, components []ComponentSpec) *VersionMana
 		client: &http.Client{
 			Timeout: 15 * time.Second,
 		},
-		apiBase: "https://api.github.com",
+		apiBase:        "https://api.github.com",
+		kitReleaseBase: kitBase,
 	}
 	vm.loadCache()
 	return vm
@@ -196,14 +215,51 @@ func (vm *VersionManager) Refresh(ctx context.Context, manual bool) (int, error)
 	vm.mu.Unlock()
 
 	results := make(map[string]ReleaseInfo, len(vm.components))
+	repoCache := make(map[string]githubRelease)
+	repoErrs := make(map[string]error)
+	var manifest *kitManifest
+	var manifestErr error
+	manifestLoaded := false
 	var firstErr error
+
 	for _, spec := range vm.components {
-		info, err := vm.fetchLatestRelease(ctx, spec)
+		var info ReleaseInfo
+		var err error
+		if spec.UseKitMirror && vm.kitReleaseBase != "" {
+			if !manifestLoaded {
+				manifest, manifestErr = vm.fetchKitManifest(ctx)
+				manifestLoaded = true
+			}
+			if manifestErr != nil {
+				err = manifestErr
+			} else {
+				info, err = resolveFromManifest(spec, runtime.GOARCH, vm.kitReleaseBase, manifest)
+			}
+		} else {
+			rel, ok := repoCache[spec.Repo]
+			if !ok {
+				if prevErr, failed := repoErrs[spec.Repo]; failed {
+					err = prevErr
+				} else {
+					rel, err = vm.fetchRepoRelease(ctx, spec.Repo)
+					if err != nil {
+						repoErrs[spec.Repo] = err
+					} else {
+						repoCache[spec.Repo] = rel
+					}
+				}
+			}
+			if err == nil {
+				info = buildReleaseInfo(spec, runtime.GOARCH, rel)
+			}
+		}
 		if err != nil {
 			info.Error = err.Error()
 			if firstErr == nil {
 				firstErr = err
 			}
+		} else if info.Error != "" && firstErr == nil {
+			firstErr = errors.New(info.Error)
 		}
 		results[spec.ID] = info
 	}
@@ -230,38 +286,97 @@ func (vm *VersionManager) Refresh(ctx context.Context, manual bool) (int, error)
 	return 0, firstErr
 }
 
-func (vm *VersionManager) fetchLatestRelease(ctx context.Context, spec ComponentSpec) (ReleaseInfo, error) {
-	endpoint := fmt.Sprintf("%s/repos/%s/releases/latest", strings.TrimRight(vm.apiBase, "/"), spec.Repo)
+func (vm *VersionManager) fetchKitManifest(ctx context.Context) (*kitManifest, error) {
+	endpoint := strings.TrimRight(vm.kitReleaseBase, "/") + "/manifest.json"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return ReleaseInfo{}, err
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "cpa-ops/0.1")
+
+	resp, err := vm.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("镜像 manifest.json 返回 HTTP %d", resp.StatusCode)
+	}
+	var m kitManifest
+	if err := json.Unmarshal(body, &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+func resolveFromManifest(spec ComponentSpec, goarch, baseURL string, m *kitManifest) (ReleaseInfo, error) {
+	if m == nil {
+		return ReleaseInfo{}, errors.New("manifest.json 为空")
+	}
+	comp, ok := m.Components[spec.ID]
+	if !ok {
+		return ReleaseInfo{}, fmt.Errorf("manifest.json 中未包含组件 %s", spec.ID)
+	}
+	asset, ok := comp.Assets[goarch]
+	if !ok || strings.TrimSpace(asset.File) == "" {
+		return ReleaseInfo{}, fmt.Errorf("manifest.json 中未找到 %s 对应 linux/%s 的发布包", spec.ID, goarch)
+	}
+	tag := strings.TrimSpace(comp.Version)
+	if tag == "" {
+		tag = strings.TrimSpace(m.Version)
+	}
+	cleanBase := strings.TrimRight(baseURL, "/")
+	cleanFile := strings.TrimLeft(asset.File, "/")
+	return ReleaseInfo{
+		TagName:      tag,
+		Version:      normalizeVersion(tag),
+		AssetName:    filepath.Base(cleanFile),
+		DownloadURL:  cleanBase + "/" + cleanFile,
+		ChecksumsURL: cleanBase + "/checksums.txt",
+	}, nil
+}
+
+func (vm *VersionManager) fetchRepoRelease(ctx context.Context, repo string) (githubRelease, error) {
+	endpoint := fmt.Sprintf("%s/repos/%s/releases/latest", strings.TrimRight(vm.apiBase, "/"), repo)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return githubRelease{}, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "cpa-ops/0.1")
 
 	resp, err := vm.client.Do(req)
 	if err != nil {
-		return ReleaseInfo{}, err
+		return githubRelease{}, err
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
-		return ReleaseInfo{}, err
+		return githubRelease{}, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-			return ReleaseInfo{}, fmt.Errorf("GitHub API 限流 (HTTP %d)，请稍后重试", resp.StatusCode)
+			return githubRelease{}, fmt.Errorf("GitHub API 限流 (HTTP %d)，请稍后重试", resp.StatusCode)
 		}
-		return ReleaseInfo{}, fmt.Errorf("GitHub API 返回 HTTP %d", resp.StatusCode)
+		return githubRelease{}, fmt.Errorf("GitHub API 返回 HTTP %d", resp.StatusCode)
 	}
 
 	var rel githubRelease
 	if err := json.Unmarshal(body, &rel); err != nil {
-		return ReleaseInfo{}, err
+		return githubRelease{}, err
 	}
+	return rel, nil
+}
 
-	asset, checksumsURL := selectAsset(spec.ID, runtime.GOARCH, rel.Assets)
+func buildReleaseInfo(spec ComponentSpec, goarch string, rel githubRelease) ReleaseInfo {
+	asset, checksumsURL := selectAsset(spec, goarch, rel.Assets)
 	info := ReleaseInfo{
 		TagName:      rel.TagName,
 		Version:      normalizeVersion(rel.TagName),
@@ -272,12 +387,12 @@ func (vm *VersionManager) fetchLatestRelease(ctx context.Context, spec Component
 		PublishedAt:  rel.PublishedAt,
 	}
 	if asset.BrowserDownloadURL == "" {
-		info.Error = fmt.Sprintf("未在 %s 中找到匹配 linux/%s 的发布包", rel.TagName, runtime.GOARCH)
+		info.Error = fmt.Sprintf("未在 %s 中找到匹配 linux/%s 的发布包", rel.TagName, goarch)
 	}
-	return info, nil
+	return info
 }
 
-func selectAsset(componentID, goarch string, assets []githubAsset) (githubAsset, string) {
+func selectAsset(spec ComponentSpec, goarch string, assets []githubAsset) (githubAsset, string) {
 	var checksumsURL string
 	for _, a := range assets {
 		if strings.EqualFold(a.Name, "checksums.txt") {
@@ -290,7 +405,7 @@ func selectAsset(componentID, goarch string, assets []githubAsset) (githubAsset,
 	case "amd64":
 		patterns = []string{"linux_amd64.tar.gz"}
 	case "arm64":
-		if componentID == "cliproxy" {
+		if spec.ID == "cliproxy" {
 			patterns = []string{"linux_aarch64.tar.gz", "linux_arm64.tar.gz"}
 		} else {
 			patterns = []string{"linux_arm64.tar.gz", "linux_aarch64.tar.gz"}
@@ -299,10 +414,14 @@ func selectAsset(componentID, goarch string, assets []githubAsset) (githubAsset,
 		return githubAsset{}, checksumsURL
 	}
 
+	wantPrefix := strings.ToLower(spec.AssetPrefix)
 	for _, suffix := range patterns {
 		for _, a := range assets {
 			lower := strings.ToLower(a.Name)
 			if strings.Contains(lower, "no-plugin") {
+				continue
+			}
+			if wantPrefix != "" && !strings.HasPrefix(lower, wantPrefix) {
 				continue
 			}
 			if strings.HasSuffix(lower, suffix) {
@@ -359,10 +478,19 @@ func (vm *VersionManager) Statuses() ([]ComponentStatus, time.Time) {
 }
 
 func (vm *VersionManager) detectCurrentVersion(spec ComponentSpec, binPath, dir string) string {
-	if spec.ID == "cliproxy" {
+	switch spec.ID {
+	case "cliproxy":
 		return detectCLIProxyVersion(binPath, dir)
+	case "cpamp":
+		return detectCPAMPVersion(binPath, dir)
+	case "cpa-ops":
+		if v := normalizeVersion(Version); v != "" {
+			return v
+		}
+		return readDotVersion(dir)
+	default:
+		return readDotVersion(dir)
 	}
-	return detectCPAMPVersion(binPath, dir)
 }
 
 func detectCLIProxyVersion(binPath, dir string) string {
@@ -523,6 +651,9 @@ func validateGHProxy(raw string) (string, error) {
 func applyGHProxy(proxyPrefix, rawURL string) string {
 	p := strings.TrimRight(strings.TrimSpace(proxyPrefix), "/")
 	if p == "" {
+		return rawURL
+	}
+	if !strings.HasPrefix(rawURL, "https://github.com/") && !strings.HasPrefix(rawURL, "https://raw.githubusercontent.com/") {
 		return rawURL
 	}
 	return p + "/" + rawURL

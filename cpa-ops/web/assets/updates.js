@@ -38,6 +38,15 @@ export function initUpdates({ onRefresh, onGlobalNotice }) {
     es.addEventListener('done', (e) => {
       const ev = JSON.parse(e.data);
       append(ev);
+      es.close();
+      activeES = null;
+      if (ev.restarting) {
+        badge.className = 'badge badge-warn';
+        badge.textContent = '正在重启生效...';
+        append({ timestamp: ev.timestamp, message: '等待新版本启动完成，页面将自动刷新...' });
+        waitForReload();
+        return;
+      }
       if (ev.success) {
         badge.className = 'badge badge-ok';
         badge.textContent = '升级成功';
@@ -48,8 +57,6 @@ export function initUpdates({ onRefresh, onGlobalNotice }) {
         badge.className = 'badge badge-err';
         badge.textContent = '升级失败';
       }
-      es.close();
-      activeES = null;
       onRefresh();
     });
     es.onerror = () => {
@@ -58,6 +65,28 @@ export function initUpdates({ onRefresh, onGlobalNotice }) {
         activeES = null;
       }
     };
+  }
+
+  function waitForReload() {
+    let attempts = 0;
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const resp = await fetch('/ops/health', { cache: 'no-store' });
+        if (resp.ok) {
+          window.location.reload();
+          return;
+        }
+      } catch {
+        // 服务正在切换重启中，继续重试
+      }
+      if (attempts < 15) {
+        setTimeout(poll, 1000);
+      } else {
+        onGlobalNotice('服务重启等待超时，请手动刷新页面确认状态。', 'warn');
+      }
+    };
+    setTimeout(poll, 1500);
   }
 
   async function startUpgrade(componentId, name) {

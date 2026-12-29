@@ -122,6 +122,21 @@ func runSystemctl(timeout time.Duration, action, service string) error {
 	return nil
 }
 
+func runSystemctlNoBlock(timeout time.Duration, action, service string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "systemctl", "--no-block", action, service)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("systemctl --no-block %s %s failed: %s", action, service, msg)
+	}
+	return nil
+}
+
 func RestartAllowedService(service string) error {
 	if !restartAllowlist[service] {
 		return fmt.Errorf("不允许重启服务: %s", service)

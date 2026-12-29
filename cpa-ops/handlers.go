@@ -518,7 +518,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 
 	go func() {
 		time.Sleep(800 * time.Millisecond)
-		if err := runSystemctl(15*time.Second, "restart", "cpa-ops"); err != nil {
+		if err := runSystemctlNoBlock(15*time.Second, "restart", "cpa-ops"); err != nil {
 			log.Printf("warning: self-restart cpa-ops failed: %v", err)
 		}
 	}()

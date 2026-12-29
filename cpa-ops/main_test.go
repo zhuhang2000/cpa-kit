@@ -4,12 +4,14 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -84,7 +86,7 @@ func TestVersionHelpersAndAssetSelection(t *testing.T) {
 		{Name: "CLIProxyAPI_8.1.40_linux_aarch64.tar.gz", BrowserDownloadURL: "https://example.com/cpa-arm64"},
 		{Name: "checksums.txt", BrowserDownloadURL: "https://example.com/sums"},
 	}
-	picked, sums := selectAsset("cliproxy", "arm64", cpaAssets)
+	picked, sums := selectAsset(ComponentSpec{ID: "cliproxy"}, "arm64", cpaAssets)
 	if picked.Name != "CLIProxyAPI_8.1.40_linux_aarch64.tar.gz" || sums != "https://example.com/sums" {
 		t.Fatalf("unexpected cliproxy arm64 selection: %+v sums=%s", picked, sums)
 	}
@@ -92,9 +94,92 @@ func TestVersionHelpersAndAssetSelection(t *testing.T) {
 	cpampAssets := []githubAsset{
 		{Name: "cpa-manager-plus_v1.14.14_linux_arm64.tar.gz", BrowserDownloadURL: "https://example.com/cpamp-arm64"},
 	}
-	picked, _ = selectAsset("cpamp", "arm64", cpampAssets)
+	picked, _ = selectAsset(ComponentSpec{ID: "cpamp"}, "arm64", cpampAssets)
 	if picked.Name != "cpa-manager-plus_v1.14.14_linux_arm64.tar.gz" {
 		t.Fatalf("unexpected cpamp arm64 selection: %+v", picked)
+	}
+
+	kitAssets := []githubAsset{
+		{Name: "cpa-ops_linux_amd64.tar.gz", BrowserDownloadURL: "https://example.com/ops-amd64"},
+		{Name: "cpa-ops_linux_arm64.tar.gz", BrowserDownloadURL: "https://example.com/ops-arm64"},
+		{Name: "cpa-retry-proxy_linux_amd64.tar.gz", BrowserDownloadURL: "https://example.com/retry-amd64"},
+		{Name: "cpa-retry-proxy_linux_arm64.tar.gz", BrowserDownloadURL: "https://example.com/retry-arm64"},
+		{Name: "checksums.txt", BrowserDownloadURL: "https://example.com/kit-sums"},
+	}
+	opsSpec := ComponentSpec{ID: "cpa-ops", AssetPrefix: "cpa-ops_"}
+	retrySpec := ComponentSpec{ID: "cpa-retry-proxy", AssetPrefix: "cpa-retry-proxy_"}
+	for _, tc := range []struct {
+		spec ComponentSpec
+		arch string
+		want string
+	}{
+		{opsSpec, "amd64", "cpa-ops_linux_amd64.tar.gz"},
+		{opsSpec, "arm64", "cpa-ops_linux_arm64.tar.gz"},
+		{retrySpec, "amd64", "cpa-retry-proxy_linux_amd64.tar.gz"},
+		{retrySpec, "arm64", "cpa-retry-proxy_linux_arm64.tar.gz"},
+	} {
+		got, gotSums := selectAsset(tc.spec, tc.arch, kitAssets)
+		if got.Name != tc.want || gotSums != "https://example.com/kit-sums" {
+			t.Fatalf("selectAsset(%s, %s) = %q sums=%q, want %q", tc.spec.ID, tc.arch, got.Name, gotSums, tc.want)
+		}
+	}
+}
+
+func TestKitReleaseMirrorManifestAndGHProxy(t *testing.T) {
+	if got := applyGHProxy("https://ghfast.top", "https://github.com/zhuhang2000/cpa-kit/releases/latest/download/cpa-ops_linux_amd64.tar.gz"); got != "https://ghfast.top/https://github.com/zhuhang2000/cpa-kit/releases/latest/download/cpa-ops_linux_amd64.tar.gz" {
+		t.Fatalf("expected github URL proxied, got %q", got)
+	}
+	if got := applyGHProxy("https://ghfast.top", "https://dl.example.com/releases/latest/cpa-ops_linux_amd64.tar.gz"); got != "https://dl.example.com/releases/latest/cpa-ops_linux_amd64.tar.gz" {
+		t.Fatalf("non-github mirror URL must not be proxied, got %q", got)
+	}
+
+	arch := runtime.GOARCH
+	manifestJSON := `{
+		"version": "v0.2.0",
+		"components": {
+			"cpa-ops": {
+				"version": "v0.2.0",
+				"assets": {"` + arch + `": {"file": "cpa-ops_linux_` + arch + `.tar.gz"}}
+			},
+			"cpa-retry-proxy": {
+				"version": "v0.2.0",
+				"assets": {"` + arch + `": {"file": "cpa-retry-proxy_linux_` + arch + `.tar.gz"}}
+			}
+		}
+	}`
+
+	var manifestHits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/manifest.json" {
+			manifestHits++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(manifestJSON))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	comps := []ComponentSpec{
+		{ID: "cpa-ops", Name: "CPA 运维助手", DirName: "ops", BinaryName: "cpa-ops", UseKitMirror: true},
+		{ID: "cpa-retry-proxy", Name: "CPA 400 重试代理", DirName: "retry-proxy", BinaryName: "cpa-retry-proxy", UseKitMirror: true},
+	}
+	vm := NewVersionManager(t.TempDir(), comps, srv.URL)
+	vm.client = srv.Client()
+
+	if _, err := vm.Refresh(context.Background(), false); err != nil {
+		t.Fatalf("Refresh failed: %v", err)
+	}
+	if manifestHits != 1 {
+		t.Fatalf("expected manifest.json fetched once per refresh, got %d", manifestHits)
+	}
+	rel, ok := vm.GetRelease("cpa-ops")
+	if !ok || rel.Version != "v0.2.0" || rel.DownloadURL != srv.URL+"/cpa-ops_linux_"+arch+".tar.gz" || rel.ChecksumsURL != srv.URL+"/checksums.txt" {
+		t.Fatalf("unexpected cpa-ops mirror release: ok=%v %+v", ok, rel)
+	}
+	relRetry, ok := vm.GetRelease("cpa-retry-proxy")
+	if !ok || relRetry.Version != "v0.2.0" || relRetry.DownloadURL != srv.URL+"/cpa-retry-proxy_linux_"+arch+".tar.gz" {
+		t.Fatalf("unexpected cpa-retry-proxy mirror release: ok=%v %+v", ok, relRetry)
 	}
 }
 
