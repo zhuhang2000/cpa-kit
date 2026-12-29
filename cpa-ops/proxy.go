@@ -89,7 +89,8 @@ func newCPAMPProxy(targetRaw string) (http.Handler, error) {
 	proxy := httputil.NewSingleHostReverseProxy(u)
 	proxy.FlushInterval = -1
 	proxy.Transport = &http.Transport{
-		Proxy: nil, // 本机回环通信不走系统代理
+		Proxy:              nil,  // 本机回环通信不走系统代理
+		DisableCompression: true, // 禁止 Transport 自动补回 Accept-Encoding: gzip
 		DialContext: (&net.Dialer{
 			Timeout:   5 * time.Second,
 			KeepAlive: 30 * time.Second,
