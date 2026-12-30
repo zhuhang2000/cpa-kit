@@ -396,7 +396,6 @@ async function handleClaim(request, env, doFetch) {
     ip: ipCheck.value,
     api_domain: apiDomain,
     panel_domain: panelDomain,
-    ops_url: `https://${panelDomain}/ops/`,
     install_command: installCommand,
     updated_at: nowIso,
   });
@@ -441,7 +440,6 @@ async function handleUpdateIp(request, env, doFetch) {
       ip: record.ip,
       api_domain: apiDomain,
       panel_domain: panelDomain,
-      ops_url: `https://${panelDomain}/ops/`,
       install_command: installCommand,
       updated_at: record.updated_at,
     });
@@ -494,7 +492,6 @@ async function handleUpdateIp(request, env, doFetch) {
     ip: ipCheck.value,
     api_domain: apiDomain,
     panel_domain: panelDomain,
-    ops_url: `https://${panelDomain}/ops/`,
     install_command: installCommand,
     updated_at: nowIso,
   });
@@ -1046,7 +1043,6 @@ function renderIndexHtml(env) {
         <ul class="kv-list">
           <li>API 域名：<code id="res-api"></code></li>
           <li>管理面板域名：<code id="res-panel"></code></li>
-          <li>运维与更新页：<code id="res-ops"></code></li>
           <li>指向 IP：<code id="res-ip"></code></li>
         </ul>
         <div class="cmd-header">
@@ -1181,7 +1177,6 @@ function renderIndexHtml(env) {
         document.getElementById('result-title').textContent = title;
         document.getElementById('res-api').textContent = data.api_domain;
         document.getElementById('res-panel').textContent = data.panel_domain;
-        document.getElementById('res-ops').textContent = data.ops_url;
         document.getElementById('res-ip').textContent = data.ip;
         document.getElementById('res-cmd').textContent = data.install_command;
         resultBox.hidden = false;

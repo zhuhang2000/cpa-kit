@@ -44,10 +44,6 @@ jobs:
         working-directory: cpa-retry-proxy
         run: go test -v ./...
 
-      - name: Test cpa-ops
-        working-directory: cpa-ops
-        run: go test -v ./...
-
       - name: Cross-compile release artifacts
         env:
           BUILD_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.version }}

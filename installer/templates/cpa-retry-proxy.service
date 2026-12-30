@@ -1,6 +1,6 @@
 [Unit]
 Description=CPA 400 Encrypted Reasoning Retry Proxy
-After=network-online.target cliproxy.service
+After=network-online.target cpamp.service
 Wants=network-online.target
 
 [Service]

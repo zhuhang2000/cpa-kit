@@ -1,7 +1,7 @@
-# 客户自带单域名路径分流模式（自动签发 HTTPS）
+# 客户自带单域名模式（/v1/* 走 cpa-retry-proxy，其余路径原样透传至 CPAMP v2 Ingress :18317）
 {$API_DOMAIN} {
-    redir /ops /ops/ 308
-    handle /v1/* {
+    @v1 path /v1/*
+    handle @v1 {
         reverse_proxy 127.0.0.1:8327 {
             flush_interval -1
             transport http {
@@ -11,8 +11,12 @@
         }
     }
     handle {
-        reverse_proxy 127.0.0.1:18320 {
+        reverse_proxy 127.0.0.1:18317 {
             flush_interval -1
+            transport http {
+                dial_timeout 5s
+                response_header_timeout 300s
+            }
         }
     }
 }

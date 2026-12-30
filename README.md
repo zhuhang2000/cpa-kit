@@ -1,26 +1,28 @@
 # cpa-kit
 
-方案 B（云端二级域名自助分配 + 客户机单机原生部署 + 网页运维与一键更新助手）完整工程框架，与 `api-portal` 彻底解耦。
+方案 B（云端二级域名自助分配 + 客户机 CPAMP v2 Native 单机部署 + 400 加密思考块自动重试代理）完整工程框架，与 `api-portal` 彻底解耦。
+
+> 自 **CPAMP v2** 起，官方原生包已内置受管 `cli-proxy-api` v8、随机控制前缀、首次 Handoff 浏览器设密码、签名槽位在线自升级与回滚、受管 CPA 在线升级、日志与运行态页面；因此本项目已**彻底退役自研 `cpa-ops`**，每台客户 VPS 仅需维护 **3 个 systemd 服务**。
 
 ## 整体架构
 
 ```text
 【云端：Cloudflare Workers + KV（免费版）】
-  https://dns.yourbrand.xyz
+  https://dns.openclaw-deploy.top
     ├─ 客户输入：卡密 + 前缀(如 tom) + VPS IP
     ├─ 校验卡密、保留词、公网 IPv4
     └─ 调 Cloudflare DNS API 一次建 2 条灰云 A 记录（ttl=60, proxied=false）：
-         1) tom.yourbrand.xyz       -> 客户 VPS IP  (CPA API 专用)
-         2) panel-tom.yourbrand.xyz -> 客户 VPS IP  (管理面板 + 运维页)
+         1) tom.<域名>       -> 客户 VPS IP  (CPA API 专用，干净 /v1/*)
+         2) panel-tom.<域名> -> 客户 VPS IP  (CPAMP v2 控制面板)
 
-【客户 VPS：单机原生 systemd + Caddy】
+【客户 VPS：仅 3 个 systemd 服务】
   Caddy (:80 / :443，自动签发并续期 Let's Encrypt HTTPS)
-    ├─ tom.yourbrand.xyz
-    │    ├─ /v1/*  ──> 127.0.0.1:8327 (cpa-retry-proxy) ──> 127.0.0.1:8317 (CLIProxyAPI)
-    │    └─ /*     ──> 404（彻底隐藏后台）
-    └─ panel-tom.yourbrand.xyz
-         ├─ /ops/* ──> 127.0.0.1:18320 (cpa-ops 网页运维/一键更新/改密)
-         └─ /*     ──> 127.0.0.1:18317 (CPA Manager Plus 管理面板)
+    ├─ tom.<域名>
+    │    ├─ /v1/* ──> 127.0.0.1:8327 (cpa-retry-proxy) ──> 127.0.0.1:8317 (CPAMP v2 托管 CPA)
+    │    └─ /*    ──> 404（彻底隐藏后台）
+    └─ panel-tom.<域名>
+         └─ /*    ──> 127.0.0.1:18317 (CPAMP v2 Ingress，原样透传不剥前缀)
+                         └─ 内置：Handoff 初始化 / 随机控制路径面板 / 在线升级与回滚 / 托管 CPA 日志
 ```
 
 > `install.sh` 同时支持 3 种模式：**方案 B 双域名**（`--api-domain` + `--panel-domain`）、**单域名**（`--domain`）、**纯 IP**（无参数，`:80` 路径分流）。
@@ -29,31 +31,28 @@
 
 ```text
 cpa-kit/
+├─ .github/workflows/
+│  └─ release.yml           # 推送 v* tag 自动跑测试、交叉编译 cpa-retry-proxy 并发布 Release
 ├─ cf-dns-worker/           # Cloudflare Worker + KV（自助领双域名 + 卡密管理）
 │  ├─ package.json
 │  ├─ wrangler.toml
 │  ├─ src/index.js          # 前后端一体 + 安全校验 + 回滚 + 限流
 │  └─ test/worker.test.mjs  # Node 内置 test runner 单元测试
 ├─ cpa-retry-proxy/         # 复用 api-portal/deploy/cpa-retry-proxy（400 加密思考块重试代理）
-├─ cpa-ops/                 # Go 单二进制网页运维助手（零第三方依赖，go:embed 单页 UI）
-│  ├─ go.mod
-│  ├─ main.go / handlers.go / auth.go / envfile.go / versions.go / updater.go / system.go
-│  ├─ main_test.go
-│  └─ web/index.html
-├─ installer/
-│  ├─ install.sh            # 独立一键安装脚本（内置全部模板，支持 curl | sudo bash）
-│  ├─ build-release.sh      # 交叉编译 linux amd64/arm64 并生成 checksums/manifest
-│  └─ templates/            # Caddyfile、config.yaml、cpamp config.json、systemd units
-└─ docs/
-   └─ 客户交付说明书模板.md
+└─ installer/
+   ├─ install.sh            # 独立一键安装脚本（内置全部模板，支持 curl | sudo bash）
+   ├─ build-release.sh      # 交叉编译 linux amd64/arm64 并生成 checksums/manifest
+   └─ templates/            # 双/单/IP Caddyfile、caddy.override.conf、cpa-retry-proxy.service
 ```
+
+> `docs/` 目录默认被 `.gitignore` 忽略（本地保存交付说明模板与运维速查手册）。
 
 ## 落地顺序（4 步）
 
-1. **部署 `cf-dns-worker`**：独立域名接入 Cloudflare，创建 KV 与最小权限 API Token，配置 Secrets（`CF_API_TOKEN`、`CF_ZONE_ID`、`ADMIN_SECRET`）并绑定 `dns.yourbrand.xyz`。
-2. **构建发布包**：在装有 Go 1.22+ 的机器运行 `./installer/build-release.sh --version v0.1.0 --include-upstream`，将 `dist/` 上传到 Cloudflare R2 或 GitHub Release。
-3. **测试机验证**：在全新 Ubuntu 24.04 / Debian 12 VPS 跑完「领双域名 → `install.sh` 一键安装 → `/ops/` 改密 → 一键更新与回滚」。
-4. **交付客户**：复制安装结束打印的交付卡片，配合 `docs/客户交付说明书模板.md` 发送给客户，提醒客户第一时间重置 SSH 密码并修改 `/ops/` 管理密码。
+1. **部署 `cf-dns-worker`**：独立域名接入 Cloudflare，创建 KV 与最小权限 API Token，配置 Secrets（`CF_API_TOKEN`、`CF_ZONE_ID`、`ADMIN_SECRET`）并绑定 `dns.<域名>`。
+2. **自动构建发布**：向仓库推送 `v*` tag（如 `v0.2.0`），GitHub Actions 自动交叉编译 `cpa-retry-proxy`（`linux/amd64`、`linux/arm64`）并与 `install.sh`、`manifest.json`、`checksums.txt` 一并发布到 GitHub Releases。
+3. **测试机验证**：在全新 Ubuntu 24.04 / Debian 12 VPS 跑完「领双域名 → `install.sh` 一键安装（含低内存自动 1G swap）→ 打开 Handoff 链接设密码并选 `New Managed` → 调 `/v1/models` 验收」。
+4. **交付客户**：将安装完成打印的 **一次性 Handoff 链接** 私密发给客户本人打开设置密码（实现零密码经手），配合 `docs/客户交付说明书模板.md` 交付。
 
 ## 本地开发与校验
 
@@ -64,17 +63,17 @@ cd cf-dns-worker && npm test
 # 2. Shell 脚本语法检查
 bash -n installer/install.sh && bash -n installer/build-release.sh
 
-# 3. Go 服务与重试代理测试（需 Go 1.22+）
+# 3. Go 重试代理测试（需 Go 1.22+）
 cd cpa-retry-proxy && go test ./...
-cd ../cpa-ops && go test ./...
 
-# 4. 交叉编译发布包（需 Go 1.22+）
-./installer/build-release.sh --version v0.1.0
+# 4. 交叉编译发布包（需 Go 1.22+，可选 --include-upstream 镜像 CPAMP v2 原生包）
+./installer/build-release.sh --version v0.2.0
 ```
 
 ## 关键实现约定
 
-- **密钥隔离**：全部敏感密钥集中于 `/etc/cpa-stack.env`（`chmod 600`）；Caddy 仅加载非敏感的 `/etc/caddy/cpa-domains.env`（`chmod 644`），避免向 `caddy` 用户暴露后台密钥。
-- **CPAMP v1.14.x 适配**：通过 `store-cpa-connection` 将 CPA 管理地址和密钥写入加密 SQLite；改密流程停止 `cpa-manager-plus` 后调用 `reset-admin-key --admin-key-file` 同步 SQLite 凭据并更新 `/etc/cpa-stack.env`，**绝不修改 `CPA_MANAGEMENT_KEY`**。
-- **CPAMP 大版本保护**：`cpa-ops` 检测到 `1.x -> 2.x` 主版本跨度时阻止自动覆盖更新，防止破坏 1.x SQLite 数据库结构。
-- **上游资产命名兼容**：`CLIProxyAPI` Linux ARM64 资产为 `linux_aarch64.tar.gz`（排除 `_no-plugin`），`cpamp` Linux ARM64 资产为 `linux_arm64.tar.gz`。
+- **原样透传不剥前缀**：Caddy 对 `panel-<前缀>.<域名>` 的全部请求原样反代到 `127.0.0.1:18317`，绝不剥离 CPAMP v2 的随机控制路径或 `/.well-known/cpamp-bootstrap/ui` Handoff 路径。
+- **保留干净 API 入口**：API 域名仅将 `/v1/*` 经 `cpa-retry-proxy`（`127.0.0.1:8327`）转发到受管 CPA（`127.0.0.1:8317`），既避免客户配带随机推理前缀，又保留 `400 thinking_signature_invalid` 自动剥离重试与完整用量采集。
+- **低内存保护**：`install.sh` 检测到内存 ≤ 2 GiB 且无 swap 时，会自动创建 1 GiB `/swapfile`（可用 `--skip-swap` 跳过），避免在线升级解压或 SQLite 整理时 OOM。
+- **幂等升级不丢数据**：重跑 `install.sh` 仅更新 `bin/`、`share/` 等运行时文件，保留既有 `/opt/cpamp/{data,run,logs,cpamp.env}`。
+- **Caddy 环境变量隔离**：Caddy 仅加载非敏感的 `/etc/caddy/cpa-domains.env`（`chmod 644`），不接触 `/opt/cpamp/cpamp.env`（`chmod 600`）。

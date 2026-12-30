@@ -194,6 +194,8 @@ test("GET / serves self-service HTML with color-scheme and security headers", as
   assert.match(html, /首次领取绑定/);
   assert.match(html, /修改绑定 IP/);
   assert.match(html, /yourbrand\.xyz/);
+  assert.doesNotMatch(html, /\/ops\//);
+  assert.doesNotMatch(html, /res-ops/);
 });
 
 test("rendered HTML input patterns compile in RegExp v-mode and validate expected values", async () => {
@@ -269,6 +271,7 @@ test("admin code generation, claim, duplicate rejection, update rate limit, and 
   const claimData = await claimResp.json();
   assert.equal(claimData.api_domain, "tom.yourbrand.xyz");
   assert.equal(claimData.panel_domain, "panel-tom.yourbrand.xyz");
+  assert.equal("ops_url" in claimData, false);
   assert.match(claimData.install_command, /--api-domain tom\.yourbrand\.xyz --panel-domain panel-tom\.yourbrand\.xyz/);
   assert.equal(cf.records.size, 2);
   for (const rec of cf.records.values()) {
