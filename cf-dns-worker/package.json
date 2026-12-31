@@ -6,6 +6,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "dev": "wrangler dev",
+    "demo": "node scripts/demo.mjs",
     "deploy": "wrangler deploy"
   }
 }
