@@ -9,23 +9,19 @@
 ```text
 【云端：Cloudflare Workers + KV（免费版）】
   https://dns.openclaw-deploy.top
-    ├─ 客户输入：卡密 + 前缀(如 tom) + VPS IP
-    ├─ 校验卡密、保留词、公网 IPv4
-    └─ 调 Cloudflare DNS API 一次建 2 条灰云 A 记录（ttl=60, proxied=false）：
-         1) tom.<域名>       -> 客户 VPS IP  (CPA API 专用，干净 /v1/*)
-         2) panel-tom.<域名> -> 客户 VPS IP  (CPAMP v2 控制面板)
+    ├─ 客户输入：卡密 + 平台前缀或自带域名 + VPS IP
+    ├─ 平台域名：自动创建 1 条 A 记录，tom.<域名> 指向客户 VPS IP
+    └─ 自带域名：客户自行添加 1 条 A 记录，激活页可检查解析
 
 【客户 VPS：仅 3 个 systemd 服务】
   Caddy (:80 / :443，自动签发并续期 Let's Encrypt HTTPS)
-    ├─ tom.<域名>
-    │    ├─ /v1/* ──> 127.0.0.1:8327 (cpa-retry-proxy) ──> 127.0.0.1:8317 (CPAMP v2 托管 CPA)
-    │    └─ /*    ──> 404（彻底隐藏后台）
-    └─ panel-tom.<域名>
-         └─ /*    ──> 127.0.0.1:18317 (CPAMP v2 Ingress，原样透传不剥前缀)
+    └─ tom.<域名>
+         ├─ /v1/* ──> 127.0.0.1:8327 (cpa-retry-proxy) ──> 127.0.0.1:8317 (CPAMP v2 托管 CPA)
+         └─ 其他路径 ──> 127.0.0.1:18317 (CPAMP v2 Ingress，原样透传不剥前缀)
                          └─ 内置：Handoff 初始化 / 随机控制路径面板 / 在线升级与回滚 / 托管 CPA 日志
 ```
 
-> `install.sh` 同时支持 3 种模式：**方案 B 双域名**（`--api-domain` + `--panel-domain`）、**单域名**（`--domain`）、**纯 IP**（无参数，`:80` 路径分流）。
+> `install.sh` 支持 2 种模式：**单域名（默认）**（`--domain`）与**纯 IP**（无参数，`:80` 路径分流）。
 
 ## 目录结构
 
@@ -33,10 +29,18 @@
 cpa-kit/
 ├─ .github/workflows/
 │  └─ release.yml           # 推送 v* tag 自动跑测试、交叉编译 cpa-retry-proxy 并发布 Release
-├─ cf-dns-worker/           # Cloudflare Worker + KV（自助领双域名 + 卡密管理）
+├─ cf-dns-worker/           # Cloudflare Worker + KV（自助领单域名 + 卡密管理）
 │  ├─ package.json
 │  ├─ wrangler.toml
-│  ├─ src/index.js          # 前后端一体 + 安全校验 + 回滚 + 限流
+│  ├─ src/
+│  │  ├─ index.js           # Worker 入口路由与向后兼容重导出
+│  │  ├─ claim.js           # 客户自助激活与单 A 记录创建（含失败回滚）
+│  │  ├─ admin.js           # 管理员生成/查询/改 IP/吊销接口
+│  │  ├─ cloudflare.js      # Cloudflare DNS API 封装
+│  │  ├─ validation.js      # 卡密/前缀/公网 IPv4 校验与安全比较
+│  │  ├─ http.js            # 响应头、鉴权、JSON 解析与 URL 辅助函数
+│  │  ├─ page.js            # 激活绑定单页 HTML 渲染
+│  │  └─ postcard.js        # 内联 SVG 品牌标与插画
 │  └─ test/worker.test.mjs  # Node 内置 test runner 单元测试
 ├─ cpa-retry-proxy/         # 复用 api-portal/deploy/cpa-retry-proxy（400 加密思考块重试代理）
 └─ installer/
@@ -51,7 +55,7 @@ cpa-kit/
 
 1. **部署 `cf-dns-worker`**：独立域名接入 Cloudflare，创建 KV 与最小权限 API Token，配置 Secrets（`CF_API_TOKEN`、`CF_ZONE_ID`、`ADMIN_SECRET`）并绑定 `dns.<域名>`。
 2. **自动构建发布**：向仓库推送 `v*` tag（如 `v0.2.0`），GitHub Actions 自动交叉编译 `cpa-retry-proxy`（`linux/amd64`、`linux/arm64`）并与 `install.sh`、`manifest.json`、`checksums.txt` 一并发布到 GitHub Releases。
-3. **测试机验证**：在全新 Ubuntu 24.04 / Debian 12 VPS 跑完「领双域名 → `install.sh` 一键安装（含低内存自动 1G swap）→ 打开 Handoff 链接设密码并选 `New Managed` → 调 `/v1/models` 验收」。
+3. **测试机验证**：在全新 Ubuntu 24.04 / Debian 12 VPS 跑完「领单域名 → `install.sh` 一键安装（含低内存自动 1G swap）→ 打开 Handoff 链接设密码并选 `New Managed` → 调 `/v1/models` 验收」。
 4. **交付客户**：将安装完成打印的 **一次性 Handoff 链接** 私密发给客户本人打开设置密码（实现零密码经手），配合 `docs/客户交付说明书模板.md` 交付。
 
 ## 本地开发与校验
@@ -72,7 +76,7 @@ cd cpa-retry-proxy && go test ./...
 
 ## 关键实现约定
 
-- **原样透传不剥前缀**：Caddy 对 `panel-<前缀>.<域名>` 的全部请求原样反代到 `127.0.0.1:18317`，绝不剥离 CPAMP v2 的随机控制路径或 `/.well-known/cpamp-bootstrap/ui` Handoff 路径。
+- **原样透传不剥前缀**：单域名模式下，Caddy 将 `/v1/*` 以外的请求原样反代到 `127.0.0.1:18317`，绝不剥离 CPAMP v2 的随机控制路径或 `/.well-known/cpamp-bootstrap/ui` Handoff 路径。
 - **保留干净 API 入口**：API 域名仅将 `/v1/*` 经 `cpa-retry-proxy`（`127.0.0.1:8327`）转发到受管 CPA（`127.0.0.1:8317`），既避免客户配带随机推理前缀，又保留 `400 thinking_signature_invalid` 自动剥离重试与完整用量采集。
 - **低内存保护**：`install.sh` 检测到内存 ≤ 2 GiB 且无 swap 时，会自动创建 1 GiB `/swapfile`（可用 `--skip-swap` 跳过），避免在线升级解压或 SQLite 整理时 OOM。
 - **幂等升级不丢数据**：重跑 `install.sh` 仅更新 `bin/`、`share/` 等运行时文件，保留既有 `/opt/cpamp/{data,run,logs,cpamp.env}`。
