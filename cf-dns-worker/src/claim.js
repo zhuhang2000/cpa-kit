@@ -1,4 +1,4 @@
-import { validateCode, validatePrefix, validatePublicIPv4 } from "./validation.js";
+import { validateCode, validateDomain, validatePrefix, validatePublicIPv4 } from "./validation.js";
 import { buildInstallCommand, getInstallScriptUrl, getRootDomain, jsonResponse, readJsonBody } from "./http.js";
 import { createARecord, deleteRecordBestEffort } from "./cloudflare.js";
 
@@ -11,8 +11,16 @@ export async function handleClaim(request, env, doFetch) {
     return jsonResponse({ field: "code", error: "请完整复制激活码，包括 CPA- 和所有短横线。" }, 400);
   }
 
+  const custom = body.mode === "custom";
+  if (body.mode !== undefined && !custom && body.mode !== "managed") {
+    return jsonResponse({ error: "请选择域名方式。" }, 400);
+  }
+  const domain = validateDomain(body.domain, getRootDomain(env));
+  if (custom && !domain.ok) {
+    return jsonResponse({ field: "domain", error: domain.error }, 400);
+  }
   const prefixCheck = validatePrefix(body.prefix);
-  if (!prefixCheck.ok) {
+  if (!custom && !prefixCheck.ok) {
     return jsonResponse({ field: "prefix", error: "这个名称不能使用，请换一个试试。" }, 400);
   }
 
@@ -42,32 +50,33 @@ export async function handleClaim(request, env, doFetch) {
     );
   }
 
+  if (custom) {
+    // The customer controls DNS. Never reserve a platform prefix or touch a zone.
+    const now = new Date().toISOString();
+    const bound = {
+      ...record, status: "bound", mode: "custom", domain: domain.value, ip: ipCheck.value,
+      bound_at: now, updated_at: now,
+    };
+    await env.SUBDOMAIN_KV.put(codeKey, JSON.stringify(bound));
+    return jsonResponse({
+      ok: true, mode: "custom", ip: bound.ip, api_domain: bound.domain, panel_domain: bound.domain,
+      install_command: buildInstallCommand(getInstallScriptUrl(env), bound.domain, bound.domain),
+      updated_at: now,
+    });
+  }
+
   const existingOwner = await env.SUBDOMAIN_KV.get(prefixKey);
   if (existingOwner) {
     return jsonResponse({ field: "prefix", error: "这个名称已经有人用了，请换一个试试。" }, 409);
   }
 
   const apiDomain = `${prefixCheck.value}.${rootDomain}`;
-  const panelDomain = `panel-${prefixCheck.value}.${rootDomain}`;
 
   let apiRec;
   try {
     apiRec = await createARecord(doFetch, env, apiDomain, ipCheck.value);
   } catch (err) {
     return jsonResponse({ error: `创建 API 域名记录失败：${err.message}` }, 502);
-  }
-
-  let panelRec;
-  try {
-    panelRec = await createARecord(doFetch, env, panelDomain, ipCheck.value);
-  } catch (err) {
-    // 第 2 条创建失败，立即回滚删掉第 1 条
-    try {
-      await deleteRecordBestEffort(doFetch, env, apiRec?.id);
-    } catch {
-      // 回滚失败不覆盖主错误
-    }
-    return jsonResponse({ error: `创建面板域名记录失败（已回滚 API 记录）：${err.message}` }, 502);
   }
 
   const nowIso = new Date().toISOString();
@@ -77,7 +86,6 @@ export async function handleClaim(request, env, doFetch) {
     prefix: prefixCheck.value,
     ip: ipCheck.value,
     api_record_id: apiRec.id,
-    panel_record_id: panelRec.id,
     bound_at: nowIso,
     updated_at: nowIso,
   };
@@ -97,22 +105,42 @@ export async function handleClaim(request, env, doFetch) {
     } catch {
       // ignore
     }
-    try {
-      await deleteRecordBestEffort(doFetch, env, panelRec?.id);
-    } catch {
-      // ignore
-    }
     return jsonResponse({ error: `保存绑定状态失败（已尝试回滚 DNS 记录）：${err.message}` }, 500);
   }
 
-  const installCommand = buildInstallCommand(getInstallScriptUrl(env), apiDomain, panelDomain);
+  const installCommand = buildInstallCommand(getInstallScriptUrl(env), apiDomain, apiDomain);
   return jsonResponse({
     ok: true,
     prefix: prefixCheck.value,
     ip: ipCheck.value,
     api_domain: apiDomain,
-    panel_domain: panelDomain,
+    panel_domain: apiDomain,
     install_command: installCommand,
     updated_at: nowIso,
   });
+}
+
+export async function checkDomain(request, env, doFetch) {
+  const body = await readJsonBody(request);
+  const code = validateCode(body?.code);
+  const raw = code.ok && await env.SUBDOMAIN_KV.get('code:' + code.value);
+  const record = raw && JSON.parse(raw);
+  if (record?.status !== "bound" || record.mode !== "custom") {
+    return jsonResponse({ error: "请先激活自带域名。" }, 400);
+  }
+  try {
+    const url = new URL("https://cloudflare-dns.com/dns-query");
+    url.searchParams.set("name", record.domain);
+    url.searchParams.set("type", "A");
+    const response = await doFetch(url.href, {
+      headers: { Accept: "application/dns-json" }, signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) throw new Error("DNS lookup failed");
+    const data = await response.json();
+    const ips = (data.Answer || []).filter(item => item.type === 1);
+    const matched = data.Status === 0 && ips.length > 0 && ips.every(item => item.data === record.ip);
+    return jsonResponse({ ok: true, matched });
+  } catch {
+    return jsonResponse({ error: "暂时无法检查，请稍后重试。" }, 502);
+  }
 }

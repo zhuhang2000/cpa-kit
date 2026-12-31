@@ -40,6 +40,19 @@ export function validateCode(raw) {
   return { ok: true, value: code };
 }
 
+export function validateDomain(raw, root) {
+  const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  const labels = value.split(".");
+  const valid = value.length <= 253 && labels.length >= 2 &&
+    labels.every(label => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) &&
+    /^(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/.test(labels.at(-1));
+  if (!valid) return { ok: false, error: "请填写完整域名，例如 cpa.example.com，不含 https://、端口或路径。" };
+  if (value === root || value.endsWith("." + root)) {
+    return { ok: false, error: "该域名由平台提供，请切换到「使用免费域名」。" };
+  }
+  return { ok: true, value };
+}
+
 export function validatePrefix(raw) {
   if (typeof raw !== "string") {
     return { ok: false, value: "", error: "请输入子域名前缀。" };
@@ -54,13 +67,6 @@ export function validatePrefix(raw) {
   }
   if (value.includes("--")) {
     return { ok: false, value, error: "前缀不能包含连续的 --。" };
-  }
-  if (value.startsWith("panel-")) {
-    return {
-      ok: false,
-      value,
-      error: "前缀不能以 panel- 开头（系统会自动分配 panel-<前缀>）。",
-    };
   }
   if (RESERVED_PREFIXES.has(value)) {
     return { ok: false, value, error: `前缀「${value}」为系统保留词，请更换其他名称。` };

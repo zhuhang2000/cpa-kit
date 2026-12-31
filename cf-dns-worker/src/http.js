@@ -39,8 +39,8 @@ export function escapeHtml(str) {
     .replaceAll("'", "&#39;");
 }
 
-export function buildInstallCommand(installScriptUrl, apiDomain, panelDomain) {
-  return `curl -fsSL ${installScriptUrl} | sudo bash -s -- --api-domain ${apiDomain} --panel-domain ${panelDomain}`;
+export function buildInstallCommand(installScriptUrl, domain) {
+  return `curl -fsSL ${installScriptUrl} | sudo bash -s -- --domain ${domain}`;
 }
 
 export function getRootDomain(env) {

@@ -42,7 +42,6 @@ export async function handleAdminCreateCodes(request, env) {
       prefix: null,
       ip: null,
       api_record_id: null,
-      panel_record_id: null,
       created_at: nowIso,
       bound_at: null,
       updated_at: nowIso,
@@ -93,13 +92,26 @@ export async function handleAdminUpdateIp(request, env, doFetch, rawCode) {
   if (record.status === "revoked") {
     return jsonResponse({ error: "该卡密已被吊销。" }, 403);
   }
-  if (record.status !== "bound" || !record.prefix || !record.api_record_id || !record.panel_record_id) {
+  if (record.status === "bound" && record.mode === "custom") {
+    const unchanged = record.ip === ipCheck.value;
+    if (!unchanged) {
+      record.ip = ipCheck.value;
+      record.updated_at = new Date().toISOString();
+      await env.SUBDOMAIN_KV.put(codeKey, JSON.stringify(record));
+    }
+    return jsonResponse({
+      ok: true, unchanged, mode: "custom", code: codeCheck.value, ip: record.ip,
+      api_domain: record.domain, panel_domain: record.domain,
+      install_command: buildInstallCommand(getInstallScriptUrl(env), record.domain, record.domain),
+      updated_at: record.updated_at, message: "请客户自行更新域名解析。",
+    });
+  }
+  if (record.status !== "bound" || !record.prefix || !record.api_record_id) {
     return jsonResponse({ error: "该卡密尚未绑定域名，无法更新 IP。" }, 409);
   }
 
   const apiDomain = `${record.prefix}.${rootDomain}`;
-  const panelDomain = `panel-${record.prefix}.${rootDomain}`;
-  const installCommand = buildInstallCommand(getInstallScriptUrl(env), apiDomain, panelDomain);
+  const installCommand = buildInstallCommand(getInstallScriptUrl(env), apiDomain);
 
   if (record.ip === ipCheck.value) {
     return jsonResponse({
@@ -109,29 +121,16 @@ export async function handleAdminUpdateIp(request, env, doFetch, rawCode) {
       prefix: record.prefix,
       ip: record.ip,
       api_domain: apiDomain,
-      panel_domain: panelDomain,
+      panel_domain: apiDomain,
       install_command: installCommand,
       updated_at: record.updated_at,
     });
   }
 
-  const oldIp = record.ip;
   try {
     await patchARecord(doFetch, env, record.api_record_id, apiDomain, ipCheck.value);
   } catch (err) {
     return jsonResponse({ error: `更新 API 域名记录失败：${err.message}` }, 502);
-  }
-
-  try {
-    await patchARecord(doFetch, env, record.panel_record_id, panelDomain, ipCheck.value);
-  } catch (err) {
-    // 第 2 条 PATCH 失败，尽力把第 1 条恢复为旧 IP
-    try {
-      await patchARecord(doFetch, env, record.api_record_id, apiDomain, oldIp);
-    } catch {
-      // ignore
-    }
-    return jsonResponse({ error: `更新面板域名记录失败（已尝试回滚 API 记录）：${err.message}` }, 502);
   }
 
   const nowIso = new Date().toISOString();
@@ -148,7 +147,7 @@ export async function handleAdminUpdateIp(request, env, doFetch, rawCode) {
     prefix: record.prefix,
     ip: ipCheck.value,
     api_domain: apiDomain,
-    panel_domain: panelDomain,
+    panel_domain: apiDomain,
     install_command: installCommand,
     updated_at: nowIso,
   });
@@ -175,13 +174,6 @@ export async function handleAdminRevokeCode(request, env, doFetch, rawCode) {
       errors.push(`api_record: ${err.message}`);
     }
   }
-  if (record.panel_record_id) {
-    try {
-      await deleteRecordBestEffort(doFetch, env, record.panel_record_id);
-    } catch (err) {
-      errors.push(`panel_record: ${err.message}`);
-    }
-  }
   if (errors.length > 0) {
     return jsonResponse({ error: `删除 DNS 记录失败：${errors.join("; ")}` }, 502);
   }
@@ -199,7 +191,6 @@ export async function handleAdminRevokeCode(request, env, doFetch, rawCode) {
     ...record,
     status: "revoked",
     api_record_id: null,
-    panel_record_id: null,
     revoked_at: nowIso,
     updated_at: nowIso,
   };

@@ -111,9 +111,10 @@ function jsonReq(path, { method = "POST", body, headers = {} } = {}) {
   });
 }
 
-test("validatePrefix enforces length, charset, double-dash, panel-, and reserved words", () => {
+test("validatePrefix enforces length, charset, double-dash, and reserved words", () => {
   assert.equal(validatePrefix("tom").ok, true);
   assert.equal(validatePrefix("  My-Node-01  ").value, "my-node-01");
+  assert.equal(validatePrefix("panel-tom").ok, true);
   assert.equal(validatePrefix("a".repeat(20)).ok, true);
 
   for (const bad of [
@@ -122,8 +123,6 @@ test("validatePrefix enforces length, charset, double-dash, panel-, and reserved
     "-tom",
     "tom-",
     "tom--1",
-    "panel-tom",
-    "PANEL-abc",
     "www",
     "api",
     "admin",
@@ -225,8 +224,7 @@ test("rendered HTML input patterns compile in RegExp v-mode and validate expecte
   const prefixRe = patterns.get("claim-prefix");
   assert.equal(prefixRe.test("tom"), true);
   assert.equal(prefixRe.test("my-node-1"), true);
-  assert.equal(prefixRe.test("panel-tom"), false);
-  assert.equal(prefixRe.test("PANEL-abc"), false);
+  assert.equal(prefixRe.test("panel-tom"), true);
   assert.equal(prefixRe.test("tom--1"), false);
   assert.equal(prefixRe.test("ab"), false);
 
@@ -258,7 +256,7 @@ test("admin code generation, claim, duplicate rejection, public update-ip remove
   assert.equal(genData.codes.length, 2);
   const [code1, code2] = genData.codes;
 
-  // 领取双域名（小写卡密也应自动规范化）
+  // 领取单域名（小写卡密也应自动规范化）
   const claimResp = await handler(
     jsonReq("/api/claim", {
       body: { code: code1.toLowerCase(), prefix: "tom", ip: "38.75.223.157" },
@@ -268,10 +266,10 @@ test("admin code generation, claim, duplicate rejection, public update-ip remove
   assert.equal(claimResp.status, 200);
   const claimData = await claimResp.json();
   assert.equal(claimData.api_domain, "tom.yourbrand.xyz");
-  assert.equal(claimData.panel_domain, "panel-tom.yourbrand.xyz");
+  assert.equal(claimData.panel_domain, "tom.yourbrand.xyz");
   assert.equal("ops_url" in claimData, false);
-  assert.match(claimData.install_command, /--api-domain tom\.yourbrand\.xyz --panel-domain panel-tom\.yourbrand\.xyz/);
-  assert.equal(cf.records.size, 2);
+  assert.match(claimData.install_command, /--domain tom\.yourbrand\.xyz$/);
+  assert.equal(cf.records.size, 1);
   for (const rec of cf.records.values()) {
     assert.equal(rec.type, "A");
     assert.equal(rec.proxied, false);
@@ -328,7 +326,7 @@ test("admin code generation, claim, duplicate rejection, public update-ip remove
   assert.equal(noopPatch.status, 200);
   assert.equal((await noopPatch.json()).unchanged, true);
 
-  // 管理员改 IP：更新成功并同步两条 A 记录
+  // 管理员改 IP：更新成功并同步一条 A 记录
   const okPatch = await handler(
     jsonReq(`/api/admin/codes/${encodeURIComponent(code1)}`, {
       method: "PATCH",
@@ -382,11 +380,11 @@ test("admin code generation, claim, duplicate rejection, public update-ip remove
   assert.equal(revokedPatch.status, 403);
 });
 
-test("claim rolls back first A record when second creation fails", async () => {
+test("claim leaves code unused when DNS creation fails", async () => {
   const kv = createMemoryKV();
   const env = makeEnv(kv);
   const cf = createMockCF({
-    failOn: ({ method, body }) => method === "POST" && body?.name === "panel-bob.yourbrand.xyz",
+    failOn: ({ method, body }) => method === "POST" && body?.name === "bob.yourbrand.xyz",
   });
   const handler = createHandler(cf.fetchImpl);
 
@@ -404,19 +402,18 @@ test("claim rolls back first A record when second creation fails", async () => {
     env,
   );
   assert.equal(claimResp.status, 502);
-  assert.equal(cf.records.size, 0, "first A record must be rolled back");
+  assert.equal(cf.records.size, 0, "no record created");
   assert.equal(await kv.get("prefix:bob"), null, "prefix index must not be written");
   const saved = JSON.parse(await kv.get(`code:${code}`));
   assert.equal(saved.status, "unused");
 });
 
-test("admin PATCH reverts first record when second PATCH fails", async () => {
+test("admin PATCH preserves old IP when Cloudflare update fails", async () => {
   const kv = createMemoryKV();
   const env = makeEnv(kv);
-  let failSecondPatch = false;
+  let failPatch = false;
   const cf = createMockCF({
-    failOn: ({ method, body }) =>
-      failSecondPatch && method === "PATCH" && body?.name === "panel-carl.yourbrand.xyz",
+    failOn: ({ method }) => failPatch && method === "PATCH",
   });
   const handler = createHandler(cf.fetchImpl);
 
@@ -435,7 +432,7 @@ test("admin PATCH reverts first record when second PATCH fails", async () => {
   );
   assert.equal(claimResp.status, 200);
 
-  failSecondPatch = true;
+  failPatch = true;
   const updResp = await handler(
     jsonReq(`/api/admin/codes/${encodeURIComponent(code)}`, {
       method: "PATCH",
@@ -446,7 +443,7 @@ test("admin PATCH reverts first record when second PATCH fails", async () => {
   );
   assert.equal(updResp.status, 502);
   for (const rec of cf.records.values()) {
-    assert.equal(rec.content, "8.8.4.4", "first record must be reverted to old IP");
+    assert.equal(rec.content, "8.8.4.4", "record must keep old IP");
   }
   const saved = JSON.parse(await kv.get(`code:${code}`));
   assert.equal(saved.ip, "8.8.4.4");

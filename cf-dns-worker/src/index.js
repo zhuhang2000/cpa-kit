@@ -2,14 +2,14 @@
  * CPA Kit — 专属二级域名激活与卡密管理 Cloudflare Worker
  *
  * KV 结构：
- *   code:<CODE>     -> JSON { status, prefix, ip, api_record_id, panel_record_id,
+ *   code:<CODE>     -> JSON { status, prefix, ip, api_record_id,
  *                             created_at, bound_at, updated_at, revoked_at, note }
  *   prefix:<prefix> -> "<CODE>"
  */
 
 import { htmlResponse, jsonResponse } from "./http.js";
 import { renderIndexHtml } from "./page.js";
-import { handleClaim } from "./claim.js";
+import { handleClaim, checkDomain } from "./claim.js";
 import {
   handleAdminCreateCodes,
   handleAdminGetCode,
@@ -41,6 +41,10 @@ export function createHandler(fetchImpl) {
 
     if (method === "GET" && pathname === "/health") {
       return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && pathname === "/api/check-domain") {
+      return checkDomain(request, env, doFetch);
     }
 
     if (method === "POST" && pathname === "/api/claim") {

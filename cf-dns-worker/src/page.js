@@ -200,6 +200,8 @@ export function renderIndexHtml(env) {
       overflow-wrap: anywhere;
     }
     #preview-api, #preview-panel { font-weight: 480; }
+    .panel-path { white-space: nowrap; color: #107562; }
+    .panel-note { display: block; margin-top: 5px; font-size: 12px; color: #5f726d; font-weight: 400; letter-spacing: normal; }
     .name { color: var(--tone); font-weight: 680; }
     dialog {
       width: min(460px,92vw);
@@ -304,20 +306,48 @@ export function renderIndexHtml(env) {
     .error { margin-top: 7px; font-size: 13px; color: #b3261c; }
     .error:empty, .primary:disabled .icon { display: none; }
     .primary:disabled { cursor: wait; opacity: .75; }
-    #result-box { min-width: 0; padding: 44px clamp(32px,4.1vw,60px) 40px; }
+    #result-box { min-width: 0; padding: 44px clamp(32px,4.1vw,60px) 36px; display: flex; flex-direction: column; }
+    .success { display: flex; align-items: center; gap: 12px; outline: none; }
+    .success .icon { width: 38px; height: 38px; padding: 7px; background: #10836b; border-radius: 50%; color: white; stroke-width: 2.6; }
+    .activated .scene h2, .activated .scene p { display: none; }
+    .activated .pairing { padding: 0 0 22px; }
     .activated .address dt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .activated .address dd { font-size: 15px; }
-    .copy { margin-left: auto; color: var(--tone); text-decoration: underline; text-underline-offset: 3px; }
-    .link:hover, summary:hover, .copy:hover { color: #b63815; }
-    .success { color: #297050; display: flex; align-items: center; gap: 12px; }
-    .success .icon { width: 38px; height: 38px; }
-    .steps { padding-left: 1.55em; margin: 0 0 28px; line-height: 1.8; }
-    .steps li { padding-left: 6px; }
-    .steps li + li { margin-top: 12px; }
-    .steps li::marker { color: #d94510; font-weight: 700; }
-    details, .link { font-size: 14px; color: #65706e; }
-    details { margin-top: 18px; }
-    summary { cursor: pointer; width: fit-content; }
+    .activated .address { padding-block: 12px; }
+    .copy { margin-left: auto; padding: 3px 10px; background: var(--tile); color: var(--tone); font-weight: 550; border-radius: 7px; }
+    .copy:hover { box-shadow: inset 0 0 0 1px currentColor; }
+    .steps { list-style: none; padding: 0; margin: 0 0 30px; counter-reset: step; }
+    .steps li { position: relative; padding-left: 44px; counter-increment: step; }
+    .steps li::before {
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: -1px;
+      display: grid;
+      place-items: center;
+      width: 29px;
+      height: 29px;
+      border-radius: 50%;
+      background: #e3f5ee;
+      color: #0b7566;
+      font-weight: 650;
+      font-size: 14px;
+    }
+    .steps li:not(:last-child) { padding-bottom: 24px; }
+    .steps li:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      left: 14px;
+      top: 34px;
+      bottom: 7px;
+      border-left: 1px solid #cfe4dc;
+    }
+    .steps h2 { font-size: 17px; }
+    .steps p { margin-top: 4px; font-size: 14px; line-height: 1.7; color: #586864; }
+    details, .link { font-size: 14px; color: #59706b; }
+    details { margin-top: 14px; }
+    summary { cursor: pointer; width: fit-content; margin-inline: auto; }
+    .link:hover, summary:hover { color: #b63815; }
     pre {
       margin-top: 12px;
       white-space: pre-wrap;
@@ -329,17 +359,48 @@ export function renderIndexHtml(env) {
       color: #152425;
       user-select: all;
     }
-    .link { display: block; margin: 32px auto 0; text-decoration: underline; text-underline-offset: 4px; }
+    .link { display: block; margin: auto auto 0; padding-top: 24px; font-size: 13px; }
     @media (max-width: 800px) {
       #result-box { display: contents; }
       .activated .scene { display: none; }
       .success { padding: 22px 22px 0; }
-      #result-box .intro { margin: 6px 22px 0; }
+      #result-box .intro { text-wrap: wrap; margin: 6px 22px 0; }
       .activated .address dd { font-size: 14px; }
       .activated .preview { margin-bottom: 20px; }
       .instructions { order: 1; padding: 0 22px 22px; }
-      .steps { font-size: 15px; }
-      .link { margin-top: 20px; }
+      .steps { margin-bottom: 20px; }
+      .steps li { padding-left: 38px; }
+      .steps li:not(:last-child) { padding-bottom: 16px; }
+      .steps h2 { font-size: 15px; }
+      .steps p { font-size: 13px; }
+      .success .icon { width: 31px; height: 31px; padding: 5px; }
+      .activated .address { padding-block: 9px; }
+      .link { order: 2; padding: 0 0 21px; }
+    }
+    .domain-choice { padding: 0; border: 0; min-width: 0; margin: 18px 0 0; }
+    .domain-choice legend { padding: 0; font-size: 15px; font-weight: 580; margin-bottom: 8px; }
+    .domain-options { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .domain-options label {
+      display: flex; justify-content: center; align-items: center; gap: 7px; cursor: pointer;
+      border-radius: 10px; border: 1px solid #d5ddda; padding: 11px 2px; font-size: 14px;
+    }
+    .domain-options label:has(:checked) { background: #ecf8f4; border-color: #16816e; color: #0a6a5a; }
+    .domain-options input { width: 15px; height: 15px; margin: 0; padding: 0; accent-color: #107562; }
+    #claim-form .field + .field { padding-top: 0; margin-top: 18px; }
+    #claim-form .intro { margin-bottom: 22px; }
+    #claim-form .actions { margin-top: 25px; }
+    #domain-field { margin-top: 18px; }
+    #domain-field .hint { font-size: 12px; }
+    #dns-step { overflow-wrap: anywhere; }
+    #dns-step strong { color: #173d35; }
+    #check-domain { color: #0b7566; font-weight: 600; font-size: 14px; margin-top: 8px; }
+    #dns-status { font-size: 13px; color: #446960; }
+    @media(max-width:800px) {
+      #claim-form .intro { margin-bottom: 14px; }
+      #claim-form .field + .field, #domain-field, .domain-choice { margin-top: 13px; }
+      #claim-form .actions { margin-top: 14px; }
+      .domain-options label { font-size: 12px; gap: 4px; }
+      .domain-choice legend { font-size: 14px; }
     }
   </style>
 </head>
@@ -381,7 +442,14 @@ export function renderIndexHtml(env) {
           <p id="code-error" class="error" aria-live="polite"></p>
         </div>
 
-        <div class="field">
+        <fieldset class="domain-choice">
+          <legend>域名方式</legend>
+          <div class="domain-options">
+            <label><input type="radio" name="mode" value="managed" checked>使用免费域名</label>
+            <label><input type="radio" name="mode" value="custom">使用自己的域名</label>
+          </div>
+        </fieldset>
+        <div class="field" id="prefix-field">
           <div class="label-line">
             <label for="claim-prefix">专属网址名称</label>
             <span class="hint" id="prefix-hint">3–20 位英文字母、数字或短横线</span>
@@ -391,13 +459,29 @@ export function renderIndexHtml(env) {
               <circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/>
             </svg>
             <input id="claim-prefix" name="prefix" required type="text" minlength="3" maxlength="20"
-              pattern="(?![Pp][Aa][Nn][Ee][Ll]-)(?!.*--)[a-zA-Z0-9][a-zA-Z0-9\\-]{1,18}[a-zA-Z0-9]"
+              pattern="(?!.*--)[a-zA-Z0-9][a-zA-Z0-9\\-]{1,18}[a-zA-Z0-9]"
               autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next"
               aria-describedby="prefix-hint prefix-error" placeholder="例如 summer">
           </div>
           <p id="prefix-error" class="error" aria-live="polite"></p>
         </div>
 
+        <div class="field" id="domain-field" hidden>
+          <div class="label-line">
+            <label for="claim-domain">你的域名</label>
+            <span class="hint">不含 https:// 和路径</span>
+          </div>
+          <div class="input">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/>
+            </svg>
+            <input id="claim-domain" name="domain" type="text" required disabled maxlength="253"
+              autocapitalize="none" spellcheck="false" placeholder="例如 cpa.example.com"
+              aria-describedby="domain-guide domain-error">
+          </div>
+          <p class="error" id="domain-error" aria-live="polite"></p>
+          <p id="domain-guide" class="hint">请使用空闲域名。接入和管理共用它，激活后需自行添加一条解析记录。</p>
+        </div>
         <div class="field">
           <div class="label-line">
             <label for="claim-ip">服务器公网 IP</label>
@@ -436,24 +520,46 @@ export function renderIndexHtml(env) {
     <section id="result-box" hidden>
       <h1 class="success" tabindex="-1">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="10"/><path d="m7.5 12 3 3 6-6"/>
+          <path d="m5 12 4.5 4.5L19 7"/>
         </svg>
         激活成功
       </h1>
-      <p class="intro">请保存这两个网址，等约 1 分钟再开始安装。</p>
+      <p class="intro">服务器已绑定。请保存接入地址，<span>约 1 分钟后再开始安装。</span></p>
       <div class="instructions">
         <ol class="steps">
-          <li>以管理员身份登录服务器，打开命令窗口。</li>
-          <li>复制下方的安装命令，粘贴到窗口中，按回车键开始安装。</li>
-          <li>安装完成后，打开窗口中显示的一次性链接，设置管理密码并保存登录网址。</li>
+          <li id="dns-step" hidden>
+            <h2>添加域名解析</h2>
+            <p>在域名服务商的解析设置里，添加一条 A 记录。若提供代理选项，请选择「仅 DNS」。</p>
+            <p>完整域名　<strong id="dns-name"></strong><br>记录值　<strong id="dns-ip"></strong></p>
+            <p>如果平台自动补全域名，只填前面的部分。例如 cpa.example.com 填 cpa，根域名填 @。</p>
+            <button type="button" id="check-domain">检查解析状态</button>
+            <div id="dns-status" role="status"></div>
+          </li>
+          <li>
+            <h2>登录服务器</h2>
+            <p>用管理员账号登录服务器，打开命令窗口。</p>
+          </li>
+          <li>
+            <h2>运行安装命令</h2>
+            <p>复制下方的安装命令，粘贴到命令窗口，按回车键开始安装。</p>
+          </li>
+          <li>
+            <h2>设置管理密码</h2>
+            <p>安装完成后，打开窗口里的一次性链接，按提示设置密码并保存登录网址。</p>
+          </li>
         </ol>
-        <button class="primary" type="button" data-copy="res-cmd">复制安装命令</button>
+        <button class="primary" type="button" data-copy="res-cmd">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/>
+          </svg>
+          <span>复制安装命令</span>
+        </button>
         <details>
           <summary>查看安装命令</summary>
           <pre id="res-cmd"></pre>
         </details>
-        <button type="button" class="link" id="reset-btn">使用其他激活码</button>
       </div>
+      <button type="button" class="link" id="reset-btn">使用其他激活码</button>
     </section>
 
     <aside class="postcard" aria-labelledby="preview-title">
@@ -479,7 +585,7 @@ export function renderIndexHtml(env) {
               编程助手接入地址
               <button type="button" class="copy" data-copy="res-api" aria-label="复制助手连接地址" hidden>复制</button>
             </dt>
-            <dd><span id="preview-api"><span class="name">summer</span>.${rootDomain}/v1</span><span id="res-api" hidden></span></dd>
+            <dd><span id="preview-api">https://<span class="name">summer</span>.${rootDomain}/v1</span><span id="res-api" hidden></span></dd>
           </div>
           <div class="address">
             <dt>
@@ -488,9 +594,10 @@ export function renderIndexHtml(env) {
                 <path d="M2 20q0-6 7-6t7 6M16 4a3.8 3.8 0 0 1 0 7.2m2 3.6q4 1.2 4 5.2"/>
               </svg>
               订阅管理后台
-              <button type="button" class="copy" data-copy="res-panel" aria-label="复制账号管理网址" hidden>复制</button>
             </dt>
-            <dd><span id="preview-panel">panel-<span class="name">summer</span>.${rootDomain}</span><span id="res-panel" hidden></span></dd>
+            <dd><span id="preview-panel">https://<span class="name">summer</span>.${rootDomain}</span><span id="res-panel" hidden></span><span class="panel-path">/&lt;随机前缀&gt;</span>
+              <small class="panel-note">首次设置密码后，请保存带随机前缀的完整后台网址。</small>
+            </dd>
           </div>
           <div class="address" id="bound-server" hidden>
             <dt>
@@ -498,7 +605,7 @@ export function renderIndexHtml(env) {
                 <rect x="3" y="3.5" width="18" height="7" rx="2"/><rect x="3" y="13.5" width="18" height="7" rx="2"/>
                 <path d="M7 7h.5M7 17h.5"/>
               </svg>
-              服务器地址
+              已绑定的服务器
             </dt>
             <dd id="res-ip"></dd>
           </div>
@@ -516,7 +623,7 @@ export function renderIndexHtml(env) {
       <dt>激活码在哪里？</dt>
       <dd>请在购买后收到的信息里找以 CPA- 开头的激活码。复制时请保留所有短横线。</dd>
       <dt>专属网址名称怎么填？</dt>
-      <dd>取一个好记的英文名，例如 summer。两个网址都会用到它，输入时就能看到效果。</dd>
+      <dd>取一个好记的英文名，例如 summer。接入和管理共用一个域名，输入时可预览。</dd>
       <dt>服务器地址在哪里？</dt>
       <dd>登录购买服务器的网站，打开这台服务器的详情页。找到标有「公网」的地址，复制用点隔开的四组数字。找不到时，可以请服务商帮你确认。</dd>
       <dt>激活后能换服务器吗？</dt>
@@ -527,7 +634,7 @@ export function renderIndexHtml(env) {
     (() => {
       const byId = (id) => document.getElementById(id);
       const form = byId('claim-form');
-      const inputs = [...form.querySelectorAll('input')];
+      const inputs = [...form.querySelectorAll('input[type=text]')];
       const submit = byId('claim-submit');
       const status = byId('status-box');
       const ipHint = byId('ip-hint');
@@ -541,7 +648,31 @@ export function renderIndexHtml(env) {
       byId('show-help').addEventListener('click', () => help.showModal());
       byId('close-help').addEventListener('click', () => help.close());
 
+      const modes = form.querySelector('.domain-choice');
+      const isCustom = () => form.elements.mode.value === 'custom';
+      const originalPreview = ['api', 'panel'].map(key => byId('preview-' + key).cloneNode(true));
+      function switchMode() {
+        const custom = isCustom();
+        for (const key of ['prefix', 'domain']) {
+          const input = form.elements[key];
+          input.disabled = (key === 'prefix') === custom;
+          byId(key + '-field').hidden = input.disabled;
+          fieldError(input, '');
+        }
+        originalPreview.forEach(node => byId(node.id).replaceWith(node.cloneNode(true)));
+        status.textContent = '';
+        preview();
+      }
+      modes.addEventListener('change', switchMode);
+      switchMode();
+
       function preview() {
+        if (isCustom()) {
+          const domain = form.elements.domain.value.trim().toLowerCase() || 'cpa.example.com';
+          byId('preview-api').textContent = 'https://' + domain + '/v1';
+          byId('preview-panel').textContent = 'https://' + domain;
+          return;
+        }
         const value = form.elements.prefix.value.trim().toLowerCase();
         byId('preview-title').textContent = '专属网址预览';
         document.querySelectorAll('.name').forEach((el) => {
@@ -559,13 +690,13 @@ export function renderIndexHtml(env) {
         let message = '';
         if (!input.value) {
           message = '请填写' + input.labels[0].textContent + '。';
+        } else if (input.name === 'domain' && !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/i.test(input.value)) {
+          message = '请填写完整域名，例如 cpa.example.com，不含 https:// 或路径。';
         } else if (!input.validity.valid) {
           if (input.name === 'code') {
             message = '请完整复制激活码，包括 CPA- 和所有短横线。';
           } else if (input.name === 'ip') {
             message = '请从服务器详情页复制完整的四组数字，保留中间的点。';
-          } else if (/^panel-/i.test(input.value)) {
-            message = '请换个名称，开头不能用 panel-。';
           } else if (/(^-|-$|--)/.test(input.value)) {
             message = '短横线只能放在中间，也不能连续使用。';
           } else {
@@ -580,14 +711,46 @@ export function renderIndexHtml(env) {
         input.addEventListener('input', () => {
           fieldError(input, '');
           status.textContent = '';
-          if (input.name === 'prefix') preview();
+          if (input.name !== 'code' && input.name !== 'ip') preview();
         });
         input.addEventListener('blur', () => {
           if (input.value && input.getAttribute('aria-invalid') !== 'true') validate(input);
         });
       });
 
+      const check = byId('check-domain');
+      const dnsStatus = byId('dns-status');
+      const resultIntro = document.querySelector('#result-box .intro');
+      const defaultIntro = resultIntro.textContent;
+      let lookup;
+      check.addEventListener('click', async () => {
+        lookup = new AbortController();
+        check.disabled = true;
+        dnsStatus.textContent = '正在检查…';
+        try {
+          const response = await fetch('/api/check-domain', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: form.elements.code.value }), signal: lookup.signal,
+          });
+          const result = await response.json();
+          dnsStatus.textContent = result.error || (result.matched
+            ? '解析已生效，可以开始安装。'
+            : '尚未指向这台服务器。请核对记录，稍后再试。');
+        } catch (err) {
+          if (err.name !== 'AbortError') dnsStatus.textContent = '检查失败，请稍后重试。';
+        } finally {
+          check.disabled = false;
+        }
+      });
+
       function displayResult(data) {
+        lookup?.abort();
+        dnsStatus.textContent = '';
+        const custom = data?.mode === 'custom';
+        byId('dns-step').hidden = !custom;
+        byId('dns-name').textContent = data?.api_domain || '';
+        byId('dns-ip').textContent = data?.ip || '';
+        resultIntro.textContent = custom ? '请先将你的域名指向服务器，确认解析生效后再安装。' : defaultIntro;
         const activated = Boolean(data);
         document.querySelector('main').classList.toggle('activated', activated);
         form.hidden = activated;
@@ -606,20 +769,21 @@ export function renderIndexHtml(env) {
           byId('preview-title').textContent = '你的专属网址';
           document.querySelector('.success').focus();
         } else {
-          preview();
+          switchMode();
           form.elements.code.focus();
         }
       }
 
       document.querySelectorAll('[data-copy]').forEach((button) => {
-        const label = button.textContent;
+        const caption = button.querySelector('span') || button;
+        const label = caption.textContent;
         let timer;
         button.addEventListener('click', async () => {
           const target = byId(button.dataset.copy);
           clearTimeout(timer);
           try {
             await navigator.clipboard.writeText(target.textContent);
-            button.textContent = '已复制';
+            caption.textContent = '已复制';
           } catch {
             if (target.closest('details')) target.closest('details').open = true;
             const range = document.createRange();
@@ -627,9 +791,9 @@ export function renderIndexHtml(env) {
             const selection = window.getSelection();
             selection.removeAllRanges();
             selection.addRange(range);
-            button.textContent = '请手动复制';
+            caption.textContent = '请手动复制';
           }
-          timer = setTimeout(() => { button.textContent = label; }, 1800);
+          timer = setTimeout(() => { caption.textContent = label; }, 1800);
         });
       });
 
@@ -644,13 +808,14 @@ export function renderIndexHtml(env) {
         event.preventDefault();
         if (submit.disabled) return;
         status.textContent = '';
-        const invalid = inputs.filter((input) => !validate(input));
+        const invalid = inputs.filter((input) => !input.disabled && !validate(input));
         if (invalid.length) {
           invalid[0].focus();
           return;
         }
         const payload = Object.fromEntries(new FormData(form));
         submit.disabled = true;
+        modes.disabled = true;
         inputs.forEach((input) => { input.readOnly = true; });
         byId('submit-label').textContent = '正在激活…';
         try {
@@ -676,6 +841,7 @@ export function renderIndexHtml(env) {
         } finally {
           inputs.forEach((input) => { input.readOnly = false; });
           submit.disabled = false;
+          modes.disabled = false;
           byId('submit-label').textContent = '立即激活';
         }
       });
