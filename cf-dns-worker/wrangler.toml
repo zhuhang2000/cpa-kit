@@ -13,9 +13,8 @@ id = "66effb41568441f4b153fb2d25684bb2"
 [vars]
 ROOT_DOMAIN = "openclaw-deploy.top"
 INSTALL_SCRIPT_URL = "https://github.com/zhuhang2000/cpa-kit/releases/latest/download/install.sh"
-MAX_UPDATES_PER_HOUR = "3"
 
 # 部署前通过 wrangler secret put 设置以下 3 个机密（切勿写入此文件）：
 #   npx wrangler secret put CF_API_TOKEN   # 仅授权目标域名 Zone -> DNS -> Edit
 #   npx wrangler secret put CF_ZONE_ID     # 目标域名的 Zone ID
-#   npx wrangler secret put ADMIN_SECRET   # 后台生成/查询/吊销卡密的高强度随机密钥
+#   npx wrangler secret put ADMIN_SECRET   # 后台生成/查询/改IP/吊销卡密的高强度随机密钥

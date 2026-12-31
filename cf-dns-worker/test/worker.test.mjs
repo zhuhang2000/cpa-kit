@@ -100,7 +100,6 @@ function makeEnv(kv) {
     ROOT_DOMAIN: "yourbrand.xyz",
     INSTALL_SCRIPT_URL: "https://dl.yourbrand.xyz/install.sh",
     ADMIN_SECRET: "super-secret-admin",
-    MAX_UPDATES_PER_HOUR: "3",
   };
 }
 
@@ -179,7 +178,7 @@ test("generateCode and timingSafeEqual work properly", () => {
   assert.equal(timingSafeEqual("abc", "abcd"), false);
 });
 
-test("GET / serves self-service HTML with color-scheme and security headers", async () => {
+test("GET / serves single-purpose activation UI without IP-update tab", async () => {
   const kv = createMemoryKV();
   const env = makeEnv(kv);
   const handler = createHandler(createMockCF().fetchImpl);
@@ -189,11 +188,13 @@ test("GET / serves self-service HTML with color-scheme and security headers", as
   assert.equal(resp.headers.get("X-Frame-Options"), "DENY");
   assert.equal(resp.headers.get("X-Content-Type-Options"), "nosniff");
   const html = await resp.text();
-  assert.match(html, /<meta name="color-scheme" content="light dark">/);
-  assert.match(html, /role="tablist"/);
-  assert.match(html, /首次领取绑定/);
-  assert.match(html, /修改绑定 IP/);
+  assert.match(html, /<meta name="color-scheme" content="light">/);
+  assert.match(html, /激活专属网址/);
   assert.match(html, /yourbrand\.xyz/);
+  assert.match(html, /联系客服/);
+  assert.doesNotMatch(html, /role="tablist"/);
+  assert.doesNotMatch(html, /修改绑定 IP/);
+  assert.doesNotMatch(html, /update-form/);
   assert.doesNotMatch(html, /\/ops\//);
   assert.doesNotMatch(html, /res-ops/);
 });
@@ -210,17 +211,16 @@ test("rendered HTML input patterns compile in RegExp v-mode and validate expecte
     patterns.set(m[1], new RegExp(`^(?:${m[2]})$`, "v"));
   }
 
-  for (const id of ["claim-code", "claim-prefix", "claim-ip", "update-code", "update-ip"]) {
+  for (const id of ["claim-code", "claim-prefix", "claim-ip"]) {
     assert.ok(patterns.has(id), `missing pattern for #${id}`);
   }
+  assert.equal(patterns.size, 3);
 
-  for (const id of ["claim-ip", "update-ip"]) {
-    const re = patterns.get(id);
-    assert.equal(re.test("1.2.3.4"), true);
-    assert.equal(re.test("1.1.1.1"), true);
-    assert.equal(re.test("38.75.223.157"), true);
-    assert.equal(re.test("999.1.1.1"), false);
-  }
+  const ipRe = patterns.get("claim-ip");
+  assert.equal(ipRe.test("1.2.3.4"), true);
+  assert.equal(ipRe.test("1.1.1.1"), true);
+  assert.equal(ipRe.test("38.75.223.157"), true);
+  assert.equal(ipRe.test("999.1.1.1"), false);
 
   const prefixRe = patterns.get("claim-prefix");
   assert.equal(prefixRe.test("tom"), true);
@@ -230,14 +230,12 @@ test("rendered HTML input patterns compile in RegExp v-mode and validate expecte
   assert.equal(prefixRe.test("tom--1"), false);
   assert.equal(prefixRe.test("ab"), false);
 
-  for (const id of ["claim-code", "update-code"]) {
-    const re = patterns.get(id);
-    assert.equal(re.test("CPA-TEST-1234-5678"), true);
-    assert.equal(re.test("cpa-test-1234-5678"), true);
-  }
+  const codeRe = patterns.get("claim-code");
+  assert.equal(codeRe.test("CPA-TEST-1234-5678"), true);
+  assert.equal(codeRe.test("cpa-test-1234-5678"), true);
 });
 
-test("admin code generation, claim, duplicate rejection, update rate limit, and revoke", async () => {
+test("admin code generation, claim, duplicate rejection, public update-ip removed, admin IP patch, and revoke", async () => {
   const kv = createMemoryKV();
   const env = makeEnv(kv);
   const cf = createMockCF();
@@ -297,35 +295,53 @@ test("admin code generation, claim, duplicate rejection, update rate limit, and 
     env,
   );
   assert.equal(dupCode.status, 409);
+  assert.match((await dupCode.json()).error, /联系客服/);
 
-  // 同 IP 更新不消耗配额
-  const noopUpdate = await handler(
+  // 公开改 IP 接口已移除 -> 404
+  const publicUpdate = await handler(
     jsonReq("/api/update-ip", {
-      body: { code: code1, ip: "38.75.223.157" },
+      body: { code: code1, ip: "1.1.1.2" },
     }),
     env,
   );
-  assert.equal(noopUpdate.status, 200);
-  assert.equal((await noopUpdate.json()).unchanged, true);
+  assert.equal(publicUpdate.status, 404);
 
-  // 连续 3 次有效更新 IP 成功
-  for (const ip of ["1.1.1.2", "1.1.1.3", "1.1.1.4"]) {
-    const upd = await handler(
-      jsonReq("/api/update-ip", { body: { code: code1, ip } }),
-      env,
-    );
-    assert.equal(upd.status, 200);
-  }
+  // 管理员改 IP：未授权 -> 401
+  const unauthPatch = await handler(
+    jsonReq(`/api/admin/codes/${encodeURIComponent(code1)}`, {
+      method: "PATCH",
+      body: { ip: "1.1.1.2" },
+    }),
+    env,
+  );
+  assert.equal(unauthPatch.status, 401);
+
+  // 管理员改 IP：同 IP -> 200 unchanged
+  const noopPatch = await handler(
+    jsonReq(`/api/admin/codes/${encodeURIComponent(code1)}`, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer super-secret-admin" },
+      body: { ip: "38.75.223.157" },
+    }),
+    env,
+  );
+  assert.equal(noopPatch.status, 200);
+  assert.equal((await noopPatch.json()).unchanged, true);
+
+  // 管理员改 IP：更新成功并同步两条 A 记录
+  const okPatch = await handler(
+    jsonReq(`/api/admin/codes/${encodeURIComponent(code1)}`, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer super-secret-admin" },
+      body: { ip: "1.1.1.4" },
+    }),
+    env,
+  );
+  assert.equal(okPatch.status, 200);
+  assert.equal((await okPatch.json()).ip, "1.1.1.4");
   for (const rec of cf.records.values()) {
     assert.equal(rec.content, "1.1.1.4");
   }
-
-  // 第 4 次触发每小时频控 429
-  const limited = await handler(
-    jsonReq("/api/update-ip", { body: { code: code1, ip: "1.1.1.5" } }),
-    env,
-  );
-  assert.equal(limited.status, 429);
 
   // 管理员查询
   const infoResp = await handler(
@@ -349,17 +365,21 @@ test("admin code generation, claim, duplicate rejection, update rate limit, and 
   assert.equal(revokeResp.status, 200);
   assert.equal(cf.records.size, 0);
 
-  // 吊销后禁止领取与改 IP
+  // 吊销后禁止领取与管理员改 IP
   const revokedClaim = await handler(
     jsonReq("/api/claim", { body: { code: code1, prefix: "tom2", ip: "1.1.1.8" } }),
     env,
   );
   assert.equal(revokedClaim.status, 403);
-  const revokedUpdate = await handler(
-    jsonReq("/api/update-ip", { body: { code: code1, ip: "1.1.1.8" } }),
+  const revokedPatch = await handler(
+    jsonReq(`/api/admin/codes/${encodeURIComponent(code1)}`, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer super-secret-admin" },
+      body: { ip: "1.1.1.8" },
+    }),
     env,
   );
-  assert.equal(revokedUpdate.status, 403);
+  assert.equal(revokedPatch.status, 403);
 });
 
 test("claim rolls back first A record when second creation fails", async () => {
@@ -390,7 +410,7 @@ test("claim rolls back first A record when second creation fails", async () => {
   assert.equal(saved.status, "unused");
 });
 
-test("update-ip reverts first PATCH when second PATCH fails", async () => {
+test("admin PATCH reverts first record when second PATCH fails", async () => {
   const kv = createMemoryKV();
   const env = makeEnv(kv);
   let failSecondPatch = false;
@@ -417,7 +437,11 @@ test("update-ip reverts first PATCH when second PATCH fails", async () => {
 
   failSecondPatch = true;
   const updResp = await handler(
-    jsonReq("/api/update-ip", { body: { code, ip: "9.9.9.9" } }),
+    jsonReq(`/api/admin/codes/${encodeURIComponent(code)}`, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer super-secret-admin" },
+      body: { ip: "9.9.9.9" },
+    }),
     env,
   );
   assert.equal(updResp.status, 502);
@@ -426,5 +450,4 @@ test("update-ip reverts first PATCH when second PATCH fails", async () => {
   }
   const saved = JSON.parse(await kv.get(`code:${code}`));
   assert.equal(saved.ip, "8.8.4.4");
-  assert.equal(saved.update_history.length, 0);
 });
