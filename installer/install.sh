@@ -3,18 +3,15 @@ set -euo pipefail
 
 # ==============================================================================
 # CPA Kit 一键安装脚本（CPAMP v2 Native + cpa-retry-proxy + Caddy）
-# 支持方案 B 双域名 / 单域名 / 纯 IP 三种模式，仅运行 3 个 systemd 服务：
+# 支持单域名 / 纯 IP 两种模式，仅运行 3 个 systemd 服务：
 #   1) cpamp.service            (CPAMP v2 托管框架，含受管 CPA v8 与在线升级回滚)
 #   2) cpa-retry-proxy.service  (400 加密思考块自动剥离重试代理 :8327 -> :8317)
 #   3) caddy.service            (自动 HTTPS 与路径分流)
 #
 # 示例：
-#   1) 方案 B 双域名（推荐）
-#      curl -fsSL https://github.com/zhuhang2000/cpa-kit/releases/latest/download/install.sh | sudo bash -s -- \
-#        --api-domain tom.example.com --panel-domain panel-tom.example.com
-#   2) 单域名路径分流
+#   1) 单域名路径分流（默认激活方式）
 #      curl -fsSL https://github.com/zhuhang2000/cpa-kit/releases/latest/download/install.sh | sudo bash -s -- --domain cpa.customer.com
-#   3) 纯 IP（无域名，仅 :80）
+#   2) 纯 IP（无域名，仅 :80）
 #      curl -fsSL https://github.com/zhuhang2000/cpa-kit/releases/latest/download/install.sh | sudo bash
 # ==============================================================================
 
@@ -31,7 +28,6 @@ CPAMP_REPO="cpamp-hq/cpamp"
 CPAMP_VERSION=""
 
 API_DOMAIN=""
-PANEL_DOMAIN=""
 PANEL_ORIGIN=""
 MODE="ip"
 SKIP_DNS_CHECK="0"
@@ -41,7 +37,6 @@ FORCE="0"
 
 HANDOFF_PATH=""
 ALREADY_INITIALIZED="0"
-ACCESS_INFO=""
 ARCH=""
 CPAMP_INSTALLED_VER=""
 RETRY_INSTALLED_VER=""
@@ -66,10 +61,9 @@ usage() {
 用法:
   install.sh [选项]
 
-域名模式（互斥）:
-  --api-domain <domain> --panel-domain <domain>   方案 B 双域名（API 仅暴露 /v1/*）
-  --domain <domain>                               单域名路径分流
-  （不传域名参数）                                  纯 IP 模式（监听 :80）
+域名模式:
+  --domain <domain>       单域名路径分流（/v1/* 走代理，其余路径透传管理面板）
+  （不传域名参数）          纯 IP 模式（监听 :80）
 
 可选参数:
   --release-base <url>    cpa-kit 发布目录 URL（默认: GitHub Releases latest）
@@ -87,16 +81,6 @@ parse_args() {
   local single_domain=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --api-domain)
-        [ $# -ge 2 ] || die "--api-domain 缺少参数"
-        API_DOMAIN="${2,,}"
-        shift 2
-        ;;
-      --panel-domain)
-        [ $# -ge 2 ] || die "--panel-domain 缺少参数"
-        PANEL_DOMAIN="${2,,}"
-        shift 2
-        ;;
       --domain)
         [ $# -ge 2 ] || die "--domain 缺少参数"
         single_domain="${2,,}"
@@ -148,20 +132,8 @@ parse_args() {
   fi
 
   if [ -n "$single_domain" ]; then
-    if [ -n "$API_DOMAIN" ] || [ -n "$PANEL_DOMAIN" ]; then
-      die "--domain 不能与 --api-domain / --panel-domain 同时使用"
-    fi
     MODE="single"
     API_DOMAIN="$single_domain"
-    PANEL_DOMAIN=""
-  elif [ -n "$API_DOMAIN" ] || [ -n "$PANEL_DOMAIN" ]; then
-    if [ -z "$API_DOMAIN" ] || [ -z "$PANEL_DOMAIN" ]; then
-      die "双域名模式必须同时提供 --api-domain 和 --panel-domain"
-    fi
-    if [ "$API_DOMAIN" = "$PANEL_DOMAIN" ]; then
-      die "--api-domain 与 --panel-domain 不能相同；若只需单域名请使用 --domain"
-    fi
-    MODE="dual"
   else
     MODE="ip"
   fi
@@ -256,27 +228,20 @@ step_preflight() {
   if [ "$MODE" != "ip" ]; then
     check_port_available 443
     validate_domain_syntax "$API_DOMAIN"
-    if [ "$MODE" = "dual" ]; then
-      validate_domain_syntax "$PANEL_DOMAIN"
-    fi
     if [ "$SKIP_DNS_CHECK" != "1" ]; then
       local pub_ip=""
       pub_ip="$(detect_public_ip || true)"
       if [ -n "$pub_ip" ]; then
         log "本机公网 IPv4: $pub_ip"
-        local domains=("$API_DOMAIN")
-        [ "$MODE" = "dual" ] && domains+=("$PANEL_DOMAIN")
-        for d in "${domains[@]}"; do
-          local resolved
-          resolved="$(resolve_domain_ipv4 "$d" || true)"
-          if [ -z "$resolved" ]; then
-            die "域名 $d 尚未解析到 A 记录，请先在自助页面绑定并等待 10–60 秒后再运行（或加 --skip-dns-check 跳过）"
-          fi
-          if ! printf '%s\n' "$resolved" | grep -Fxq "$pub_ip"; then
-            die "域名 $d 当前解析为 [$(printf '%s' "$resolved" | tr '\n' ' ')]，与本机公网 IP ($pub_ip) 不一致"
-          fi
-          log "DNS 校验通过: $d -> $pub_ip"
-        done
+        local resolved
+        resolved="$(resolve_domain_ipv4 "$API_DOMAIN" || true)"
+        if [ -z "$resolved" ]; then
+          die "域名 $API_DOMAIN 尚未解析到 A 记录，请先在自助页面绑定并等待 10–60 秒后再运行（或加 --skip-dns-check 跳过）"
+        fi
+        if ! printf '%s\n' "$resolved" | grep -Fxq "$pub_ip"; then
+          die "域名 $API_DOMAIN 当前解析为 [$(printf '%s' "$resolved" | tr '\n' ' ')]，与本机公网 IP ($pub_ip) 不一致"
+        fi
+        log "DNS 校验通过: $API_DOMAIN -> $pub_ip"
       else
         warn "无法自动探测本机公网 IPv4，跳过 DNS IP 比对"
       fi
@@ -560,37 +525,6 @@ render_template() {
 
   # 独立通过 curl | sudo bash 运行时的内置模板
   case "$name" in
-    Caddyfile.dual.tmpl)
-      cat > "$dest" <<'EOF'
-# 1. CPA API 专用域名（仅暴露 /v1/* 经 cpa-retry-proxy 转发到 CPAMP v2 托管 CPA :8317，其余一律 404）
-{$API_DOMAIN} {
-    @v1 path /v1/*
-    handle @v1 {
-        reverse_proxy 127.0.0.1:8327 {
-            flush_interval -1
-            transport http {
-                dial_timeout 5s
-                response_header_timeout 300s
-            }
-        }
-    }
-    handle {
-        respond "Not Found" 404
-    }
-}
-
-# 2. CPAMP v2 控制面板域名（原样透传完整路径，绝不剥离随机控制前缀或 Handoff 路径）
-{$PANEL_DOMAIN} {
-    reverse_proxy 127.0.0.1:18317 {
-        flush_interval -1
-        transport http {
-            dial_timeout 5s
-            response_header_timeout 300s
-        }
-    }
-}
-EOF
-      ;;
     Caddyfile.single.tmpl)
       cat > "$dest" <<'EOF'
 # 客户自带单域名模式（/v1/* 走 cpa-retry-proxy，其余路径原样透传至 CPAMP v2 Ingress :18317）
@@ -704,13 +638,11 @@ step_configure_services() {
   umask 022
   cat > "${CADDY_ENV_FILE}.tmp" <<EOF
 API_DOMAIN=${API_DOMAIN}
-PANEL_DOMAIN=${PANEL_DOMAIN}
 EOF
   chmod 644 "${CADDY_ENV_FILE}.tmp"
   mv -f "${CADDY_ENV_FILE}.tmp" "$CADDY_ENV_FILE"
 
   case "$MODE" in
-    dual)   render_template "Caddyfile.dual.tmpl" "$CADDYFILE" ;;
     single) render_template "Caddyfile.single.tmpl" "$CADDYFILE" ;;
     ip)     render_template "Caddyfile.ip.tmpl" "$CADDYFILE" ;;
   esac
@@ -725,9 +657,6 @@ EOF
   ) || die "Caddyfile 校验失败: $CADDYFILE"
 
   case "$MODE" in
-    dual)
-      PANEL_ORIGIN="https://${PANEL_DOMAIN}"
-      ;;
     single)
       PANEL_ORIGIN="https://${API_DOMAIN}"
       ;;
@@ -783,10 +712,6 @@ step_initialize_and_start() {
 
   systemctl enable cpamp cpa-retry-proxy caddy >/dev/null
   systemctl restart cpamp cpa-retry-proxy caddy
-
-  if [ "$ALREADY_INITIALIZED" = "1" ]; then
-    ACCESS_INFO="$("${CPAMP_HOME}/cpampctl" access show --home "${CPAMP_HOME}" 2>/dev/null || true)"
-  fi
 }
 
 wait_tcp_port() {
@@ -833,58 +758,91 @@ step_self_check() {
   fi
 }
 
+wait_for_console() {
+  # access show 在初始化期间也会输出暂存路径，只接受 Ingress 已确认的地址。
+  python3 - "$CPAMP_HOME" "$PANEL_ORIGIN" "$1" <<'PYTHON'
+import subprocess
+import sys
+import time
+
+home, origin, seconds = sys.argv[1:]
+deadline = time.monotonic() + int(seconds)
+command = [home + "/cpampctl", "access", "show", "--home", home, "--origin", origin]
+while True:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        sys.exit(1)
+    try:
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                text=True, timeout=min(remaining, 15))
+    except subprocess.TimeoutExpired:
+        continue
+    lines = result.stdout.splitlines()
+    if result.returncode == 0 and "Management routing: active in Ingress" in lines:
+        for line in lines:
+            if line.startswith("Management console: "):
+                url = line.partition(": ")[2].strip()
+                if url.startswith(origin + "/") and len(url) > len(origin) + 1:
+                    print(url)
+                    sys.exit(0)
+    time.sleep(max(0, min(3, deadline - time.monotonic())))
+PYTHON
+}
+
 step_print_card() {
-  log "步骤 7/7：生成交付卡片..."
-  local api_url
+  log "步骤 7/7：确认管理后台地址..."
+  local api_url panel_url
   case "$MODE" in
-    dual)   api_url="https://${API_DOMAIN}/v1" ;;
     single) api_url="https://${API_DOMAIN}/v1" ;;
     ip)     api_url="${PANEL_ORIGIN}/v1" ;;
   esac
 
-  cat <<EOF
-
-================ CPA Kit (CPAMP v2 Native) 部署完成 ================
-API 接口地址     : ${api_url}（经 cpa-retry-proxy 自动处理 400 重试）
-CPAMP 控制面板域 : ${PANEL_ORIGIN}
-组件版本         : CPAMP ${CPAMP_INSTALLED_VER:-v2} / cpa-retry-proxy ${RETRY_INSTALLED_VER:-latest}
-EOF
-
-  if [ "$ALREADY_INITIALIZED" != "1" ] && [ -n "$HANDOFF_PATH" ]; then
+  if [ "$ALREADY_INITIALIZED" != "1" ]; then
     cat <<EOF
 
-【一次性首次初始化链接（Handoff，请私密发给客户本人打开）】
+【首次设置管理密码】
+请在浏览器打开下面的一次性链接，请勿转发。
 ${PANEL_ORIGIN}${HANDOFF_PATH}
 
-【客户 3 步完成初始化（零密码经手）】
-1. 在浏览器打开上方 Handoff 链接；
-2. 自行设定管理密码（Admin Key），保持默认控制前缀，连接模式选择「New Managed」；
-3. 完成校验后保存系统一次性展示的首个 Client API Key，即可直接请求 ${api_url}。
+设置管理密码，保留默认控制前缀，选择「New Managed」并完成初始化。
+请保存页面仅展示一次的 Client API Key。
+请保持终端打开，后台启用后会自动显示完整地址，最多等待 10 分钟。
 
-【常用命令备忘】
-- 若 Handoff 链接过期，重新签发：
-  sudo systemctl stop cpamp && sudo env USAGE_DATA_DIR=/opt/cpamp/data CPAMP_PUBLIC_ORIGIN=${PANEL_ORIGIN} /opt/cpamp/bin/cpamp initialize && sudo systemctl start cpamp
-- 忘记控制面板随机前缀时查看：
-  sudo /opt/cpamp/cpampctl access show --home /opt/cpamp
-- 如由他人代装，请务必在云厂商控制台重置服务器 SSH 密码。
-====================================================================
 EOF
   else
+    log "已初始化，保留现有配置并读取后台地址，最多等待 10 分钟。"
+  fi
+
+  if panel_url="$(wait_for_console 600)"; then
     cat <<EOF
 
-【状态】检测到实例已完成初始化，本次重跑已保留既有数据、密钥与控制前缀。
+================ CPA Kit 安装完成 ================
+编程助手接入地址  ${api_url}
+管理后台地址      ${panel_url}
+
+请保存以上两个地址，以后登录请使用完整的管理后台地址。
+组件版本  CPAMP ${CPAMP_INSTALLED_VER:-v2} / cpa-retry-proxy ${RETRY_INSTALLED_VER:-latest}
+==================================================
 EOF
-    if [ -n "$ACCESS_INFO" ]; then
-      printf '\n%s\n' "$ACCESS_INFO"
-    fi
-    cat <<EOF
+    return 0
+  fi
 
-【常用命令备忘】
-- 查看当前控制前缀：sudo /opt/cpamp/cpampctl access show --home /opt/cpamp
-- 查看服务状态：    systemctl status cpamp cpa-retry-proxy caddy
-====================================================================
+  cat <<EOF
+
+等待 10 分钟后仍未确认管理后台已启用。已安装的服务会继续运行。
+编程助手接入地址  ${api_url}
+完成初始化后，请运行以下命令查看 Management console 一行的完整地址。
+  sudo ${CPAMP_HOME}/cpampctl access show --home ${CPAMP_HOME} --origin ${PANEL_ORIGIN}
+查看服务状态
+  systemctl status cpamp cpa-retry-proxy caddy
+EOF
+  if [ "$ALREADY_INITIALIZED" != "1" ]; then
+    cat <<EOF
+仅当一次性链接已过期且尚未初始化时，重新签发链接
+  sudo systemctl stop cpamp && sudo env USAGE_DATA_DIR=/opt/cpamp/data CPAMP_PUBLIC_ORIGIN=${PANEL_ORIGIN} /opt/cpamp/bin/cpamp initialize && sudo systemctl start cpamp
 EOF
   fi
+  return 1
 }
 
 main() {
