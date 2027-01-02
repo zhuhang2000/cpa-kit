@@ -3,7 +3,7 @@ set -euo pipefail
 
 # ==============================================================================
 # CPA Kit 一键安装脚本（CPAMP v2 Native + cpa-retry-proxy + Caddy）
-# 支持单域名 / 纯 IP 两种模式，仅运行 3 个 systemd 服务：
+# 支持单域名 / 纯 IP 两种模式，常驻 3 个 systemd 服务：
 #   1) cpamp.service            (CPAMP v2 托管框架，含受管 CPA v8 与在线升级回滚)
 #   2) cpa-retry-proxy.service  (400 加密思考块自动剥离重试代理 :8327 -> :8317)
 #   3) caddy.service            (自动 HTTPS 与路径分流)
@@ -630,6 +630,72 @@ upsert_env_key() {
   mv -f "$tmp" "$file"
 }
 
+# Fresh 校验期间，根路径 /v1/models 也必须由 CPAMP Ingress 响应。
+# 保存最终分流配置，待两个入口均生效后再加载。安装终端退出不影响切换。
+prepare_routing() {
+  local site=':80'
+  if [ "$MODE" = single ]; then site='{$API_DOMAIN}'; fi
+  cat > "$CADDYFILE" <<EOF
+$site {
+    reverse_proxy 127.0.0.1:18317 {
+        flush_interval -1
+        transport http {
+            dial_timeout 5s
+            response_header_timeout 300s
+        }
+    }
+}
+EOF
+  mkdir -p "$STACK_DIR"
+  cat > "$STACK_DIR/activate-routing" <<'ROUTING'
+#!/usr/bin/env bash
+set -euo pipefail
+pending=/etc/caddy/Caddyfile.pending
+ingress=http://127.0.0.1:18317
+
+ready() {
+  local routes inference
+  routes="$(timeout 15 /opt/cpamp/cpampctl access show --home /opt/cpamp --origin "$ingress" 2>/dev/null)" || return 1
+  grep -Fxq 'Management routing: active in Ingress' <<< "$routes" || return 1
+  grep -Fxq 'Inference routing: active in Ingress' <<< "$routes" || return 1
+  inference="$(sed -n 's/^Inference base: //p' <<< "$routes")"
+  [[ "$inference" == "$ingress/"* ]] || return 1
+  # 路由提交后仍可能等待最后的安装确认，先验证带前缀入口已放行到鉴权层。
+  local endpoint
+  for endpoint in "$inference" http://127.0.0.1:8327; do
+    [ "$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 5 "$endpoint/v1/models")" = 401 ] || return 1
+  done
+}
+
+while [ -f "$pending" ]; do
+  if ready; then
+    caddy validate --config "$pending" --adapter caddyfile
+    caddy reload --config "$pending" --adapter caddyfile
+    mv -f "$pending" /etc/caddy/Caddyfile
+    exit 0
+  fi
+  sleep 5
+done
+ROUTING
+  chmod 755 "$STACK_DIR/activate-routing"
+  cat > /etc/systemd/system/cpa-activate-routing.service <<'UNIT'
+[Unit]
+Description=Enable CPA retry routing after CPAMP initialization
+After=cpamp.service caddy.service cpa-retry-proxy.service
+ConditionPathExists=/etc/caddy/Caddyfile.pending
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/caddy/cpa-domains.env
+ExecStart=/opt/cpa-stack/activate-routing
+Restart=on-failure
+RestartSec=15s
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+
 step_configure_services() {
   log "步骤 4/7：配置 Caddy、CPAMP v2 与 cpa-retry-proxy..."
 
@@ -642,10 +708,10 @@ EOF
   chmod 644 "${CADDY_ENV_FILE}.tmp"
   mv -f "${CADDY_ENV_FILE}.tmp" "$CADDY_ENV_FILE"
 
-  case "$MODE" in
-    single) render_template "Caddyfile.single.tmpl" "$CADDYFILE" ;;
-    ip)     render_template "Caddyfile.ip.tmpl" "$CADDYFILE" ;;
-  esac
+  if [ -f /etc/systemd/system/cpa-activate-routing.service ]; then
+    systemctl stop cpa-activate-routing.service
+  fi
+  render_template "Caddyfile.${MODE}.tmpl" "$CADDYFILE.pending"
   render_template "caddy.override.conf" "/etc/systemd/system/caddy.service.d/cpa-domains.conf"
 
   (
@@ -653,7 +719,7 @@ EOF
     # shellcheck disable=SC1090
     . "$CADDY_ENV_FILE"
     set +a
-    caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null
+    caddy validate --config "$CADDYFILE.pending" --adapter caddyfile >/dev/null
   ) || die "Caddyfile 校验失败: $CADDYFILE"
 
   case "$MODE" in
@@ -710,8 +776,19 @@ step_initialize_and_start() {
     die "cpamp initialize 失败 (exit=${init_rc}): ${init_out}"
   fi
 
+  if [ "$ALREADY_INITIALIZED" = 1 ]; then
+    mv -f "$CADDYFILE.pending" "$CADDYFILE"
+  else
+    prepare_routing
+    API_DOMAIN="$API_DOMAIN" caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null
+    systemctl daemon-reload
+    systemctl enable cpa-activate-routing.service >/dev/null
+  fi
   systemctl enable cpamp cpa-retry-proxy caddy >/dev/null
   systemctl restart cpamp cpa-retry-proxy caddy
+  if [ "$ALREADY_INITIALIZED" != 1 ]; then
+    systemctl start cpa-activate-routing.service
+  fi
 }
 
 wait_tcp_port() {
@@ -760,12 +837,13 @@ step_self_check() {
 
 wait_for_console() {
   # access show 在初始化期间也会输出暂存路径，只接受 Ingress 已确认的地址。
-  python3 - "$CPAMP_HOME" "$PANEL_ORIGIN" "$1" <<'PYTHON'
+  python3 - "$CPAMP_HOME" "$PANEL_ORIGIN" "$1" "$CADDYFILE.pending" <<'PYTHON'
 import subprocess
 import sys
 import time
+from pathlib import Path
 
-home, origin, seconds = sys.argv[1:]
+home, origin, seconds, pending = sys.argv[1:]
 deadline = time.monotonic() + int(seconds)
 command = [home + "/cpampctl", "access", "show", "--home", home, "--origin", origin]
 while True:
@@ -778,7 +856,7 @@ while True:
     except subprocess.TimeoutExpired:
         continue
     lines = result.stdout.splitlines()
-    if result.returncode == 0 and "Management routing: active in Ingress" in lines:
+    if result.returncode == 0 and not Path(pending).exists() and "Management routing: active in Ingress" in lines:
         for line in lines:
             if line.startswith("Management console: "):
                 url = line.partition(": ")[2].strip()
@@ -829,7 +907,8 @@ EOF
 
   cat <<EOF
 
-等待 10 分钟后仍未确认管理后台已启用。已安装的服务会继续运行。
+等待 10 分钟后仍未确认管理后台和 API 分流均已启用。完成初始化后会自动切换，无需重装。
+查看切换进度：sudo systemctl status cpa-activate-routing --no-pager
 编程助手接入地址  ${api_url}
 完成初始化后，请运行以下命令查看 Management console 一行的完整地址。
   sudo ${CPAMP_HOME}/cpampctl access show --home ${CPAMP_HOME} --origin ${PANEL_ORIGIN}
