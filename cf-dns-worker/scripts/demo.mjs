@@ -56,7 +56,7 @@ function demoPage(html) {
 createServer(async (req, res) => {
   try {
     const page = req.method === "GET" && req.url === "/";
-    const claim = req.method === "POST" && ["/api/claim", "/api/check-domain"].includes(req.url);
+    const claim = req.method === "POST" && ["/api/claim", "/api/lookup", "/api/check-domain"].includes(req.url);
     if (!page && !claim) return res.writeHead(404).end();
     if (req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin)) {
       return res.writeHead(403).end();

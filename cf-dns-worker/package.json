@@ -7,6 +7,7 @@
     "test": "node --test test/*.test.mjs",
     "dev": "wrangler dev",
     "demo": "node scripts/demo.mjs",
+    "ops": "node scripts/ops/server.mjs",
     "deploy": "wrangler deploy"
   }
 }

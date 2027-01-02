@@ -13,7 +13,7 @@
     ├─ 平台域名：自动创建 1 条 A 记录，tom.<域名> 指向客户 VPS IP
     └─ 自带域名：客户自行添加 1 条 A 记录，激活页可检查解析
 
-【客户 VPS：仅 3 个 systemd 服务】
+【客户 VPS：初始化完成后常驻 3 个 systemd 服务】
   Caddy (:80 / :443，自动签发并续期 Let's Encrypt HTTPS)
     └─ tom.<域名>
          ├─ /v1/* ──> 127.0.0.1:8327 (cpa-retry-proxy) ──> 127.0.0.1:8317 (CPAMP v2 托管 CPA)
@@ -60,6 +60,17 @@ cpa-kit/
 
 ## 本地开发与校验
 
+### 本地运维台
+
+在仓库根目录使用 Node.js 20.12+ 运行 `npm --prefix cf-dns-worker run ops`，打开 [http://127.0.0.1:8789](http://127.0.0.1:8789)。仅监听本机，连接 `wrangler.toml` 配置的线上 Worker。
+
+- 卡密和密钥操作由本机服务读取 `cf-dns-worker/.dev.vars`。轮换时先修改文件，再在「Worker 管理」中逐项上传。部署和日志使用本机 Wrangler 登录状态。
+- 打开「卡密管理」时通过本机 Wrangler 自动同步线上 KV 历史卡密和绑定状态，也可点击「刷新记录」重新同步。
+- VPS 运维使用本机 SSH 配置和密钥。首次连接先在终端核对主机指纹，目标需支持 root 或免密 sudo。
+- 发版按勾选文件提交当前工作区内容，推送 `main` 和版本标签。未勾选文件时只发布当前提交。
+
+### 开发校验
+
 ```bash
 # 1. Cloudflare Worker 单元测试（零依赖，Node 20+）
 cd cf-dns-worker && npm test
@@ -76,6 +87,7 @@ cd cpa-retry-proxy && go test ./...
 
 ## 关键实现约定
 
+- **首次安装分两阶段**：初始化期间 Caddy 将全部请求交给 CPAMP Ingress。临时任务 `cpa-activate-routing.service` 等待管理和推理路由生效，并确认带前缀的推理入口和重试代理无 Key 时均返回 401，再热加载 `/v1/*` 分流并退出。终端断开或等待超时不影响切换。
 - **原样透传不剥前缀**：单域名模式下，Caddy 将 `/v1/*` 以外的请求原样反代到 `127.0.0.1:18317`，绝不剥离 CPAMP v2 的随机控制路径或 `/.well-known/cpamp-bootstrap/ui` Handoff 路径。
 - **保留干净 API 入口**：API 域名仅将 `/v1/*` 经 `cpa-retry-proxy`（`127.0.0.1:8327`）转发到受管 CPA（`127.0.0.1:8317`），既避免客户配带随机推理前缀，又保留 `400 thinking_signature_invalid` 自动剥离重试与完整用量采集。
 - **低内存保护**：`install.sh` 检测到内存 ≤ 2 GiB 且无 swap 时，会自动创建 1 GiB `/swapfile`（可用 `--skip-swap` 跳过），避免在线升级解压或 SQLite 整理时 OOM。

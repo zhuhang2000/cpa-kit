@@ -2,6 +2,40 @@ import { validateCode, validateDomain, validatePrefix, validatePublicIPv4 } from
 import { buildInstallCommand, getInstallScriptUrl, getRootDomain, jsonResponse, readJsonBody } from "./http.js";
 import { createARecord, deleteRecordBestEffort } from "./cloudflare.js";
 
+function bindingResponse(env, record) {
+  const custom = record.mode === "custom";
+  const domain = custom ? record.domain : `${record.prefix}.${getRootDomain(env)}`;
+  return jsonResponse({
+    ok: true,
+    mode: custom ? "custom" : "managed",
+    prefix: custom ? undefined : record.prefix,
+    ip: record.ip,
+    api_domain: domain,
+    panel_domain: domain,
+    install_command: buildInstallCommand(getInstallScriptUrl(env), domain),
+    updated_at: record.updated_at,
+  });
+}
+
+export async function handleLookup(request, env) {
+  const body = await readJsonBody(request);
+  const code = validateCode(body?.code);
+  if (!code.ok) {
+    return jsonResponse({ field: "code", error: "请完整复制激活码，包括 CPA- 和所有短横线。" }, 400);
+  }
+  const raw = await env.SUBDOMAIN_KV.get(`code:${code.value}`);
+  if (!raw) return jsonResponse({ field: "code", error: "找不到这个激活码，请核对后重试。" }, 404);
+  const record = JSON.parse(raw);
+  if (record.status === "revoked") {
+    return jsonResponse({ field: "code", error: "这个激活码已失效，请联系客服。" }, 403);
+  }
+  if (record.status !== "bound") {
+    return jsonResponse({ field: "code", error: "这个激活码尚未使用，请填写下方信息完成激活。" }, 409);
+  }
+  if (!getRootDomain(env)) return jsonResponse({ error: "服务端未配置 ROOT_DOMAIN。" }, 500);
+  return bindingResponse(env, record);
+}
+
 export async function handleClaim(request, env, doFetch) {
   const body = await readJsonBody(request);
   if (!body) return jsonResponse({ error: "请求体必须是有效的 JSON 对象。" }, 400);
@@ -45,7 +79,7 @@ export async function handleClaim(request, env, doFetch) {
   }
   if (record.status === "bound") {
     return jsonResponse(
-      { field: "code", error: "这个激活码已用过。如需更换服务器地址，请联系客服。" },
+      { field: "code", error: "这个激活码已用过，请点击「查询绑定信息」。如需更换服务器地址，请联系客服。" },
       409,
     );
   }
@@ -58,11 +92,7 @@ export async function handleClaim(request, env, doFetch) {
       bound_at: now, updated_at: now,
     };
     await env.SUBDOMAIN_KV.put(codeKey, JSON.stringify(bound));
-    return jsonResponse({
-      ok: true, mode: "custom", ip: bound.ip, api_domain: bound.domain, panel_domain: bound.domain,
-      install_command: buildInstallCommand(getInstallScriptUrl(env), bound.domain, bound.domain),
-      updated_at: now,
-    });
+    return bindingResponse(env, bound);
   }
 
   const existingOwner = await env.SUBDOMAIN_KV.get(prefixKey);
@@ -108,16 +138,7 @@ export async function handleClaim(request, env, doFetch) {
     return jsonResponse({ error: `保存绑定状态失败（已尝试回滚 DNS 记录）：${err.message}` }, 500);
   }
 
-  const installCommand = buildInstallCommand(getInstallScriptUrl(env), apiDomain, apiDomain);
-  return jsonResponse({
-    ok: true,
-    prefix: prefixCheck.value,
-    ip: ipCheck.value,
-    api_domain: apiDomain,
-    panel_domain: apiDomain,
-    install_command: installCommand,
-    updated_at: nowIso,
-  });
+  return bindingResponse(env, updated);
 }
 
 export async function checkDomain(request, env, doFetch) {

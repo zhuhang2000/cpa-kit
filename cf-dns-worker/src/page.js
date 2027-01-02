@@ -85,6 +85,9 @@ export function renderIndexHtml(env) {
     input:focus { border-color: #f26029; box-shadow: 0 0 0 3px #ff662414; }
     input::placeholder { color: #798885; }
     #claim-code { letter-spacing: .03em; }
+    #code-hint { margin-right: auto; }
+    #lookup-btn { color: #0b7566; font-weight: 600; padding: 3px 9px; border-radius: 7px; background: #ecf8f4; }
+    #lookup-btn:hover { box-shadow: inset 0 0 0 1px currentColor; }
     .actions { margin-top: 32px; }
     .primary {
       width: 100%;
@@ -428,6 +431,7 @@ export function renderIndexHtml(env) {
           <div class="label-line">
             <label for="claim-code">激活码</label>
             <span class="hint" id="code-hint">不区分大小写</span>
+            <button type="button" class="hint" id="lookup-btn">查询绑定信息</button>
           </div>
           <div class="input">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -522,7 +526,7 @@ export function renderIndexHtml(env) {
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="m5 12 4.5 4.5L19 7"/>
         </svg>
-        激活成功
+        <span id="result-title">激活成功</span>
       </h1>
       <p class="intro">服务器已绑定。请保存接入地址，<span>约 1 分钟后再开始安装。</span></p>
       <div class="instructions">
@@ -636,6 +640,7 @@ export function renderIndexHtml(env) {
       const form = byId('claim-form');
       const inputs = [...form.querySelectorAll('input[type=text]')];
       const submit = byId('claim-submit');
+      const lookupButton = byId('lookup-btn');
       const status = byId('status-box');
       const ipHint = byId('ip-hint');
       const ipGuide = byId('ip-guide');
@@ -743,14 +748,22 @@ export function renderIndexHtml(env) {
         }
       });
 
-      function displayResult(data) {
+      function displayResult(data, querying = false) {
         lookup?.abort();
         dnsStatus.textContent = '';
         const custom = data?.mode === 'custom';
         byId('dns-step').hidden = !custom;
         byId('dns-name').textContent = data?.api_domain || '';
         byId('dns-ip').textContent = data?.ip || '';
-        resultIntro.textContent = custom ? '请先将你的域名指向服务器，确认解析生效后再安装。' : defaultIntro;
+        byId('result-title').textContent = querying ? '当前绑定信息' : '激活成功';
+        document.querySelector('.steps').hidden = querying;
+        document.querySelector('details').open = querying;
+        if (querying) {
+          resultIntro.textContent = (custom ? '已绑定自有域名。' : '已绑定免费域名。') +
+            '如需部署，请在绑定的服务器上运行以下命令。';
+        } else {
+          resultIntro.textContent = custom ? '请先将你的域名指向服务器，确认解析生效后再安装。' : defaultIntro;
+        }
         const activated = Boolean(data);
         document.querySelector('main').classList.toggle('activated', activated);
         form.hidden = activated;
@@ -799,41 +812,49 @@ export function renderIndexHtml(env) {
 
       byId('reset-btn').addEventListener('click', () => {
         form.reset();
-        document.querySelector('details').open = false;
         inputs.forEach((input) => fieldError(input, ''));
         displayResult(null);
       });
 
-      form.addEventListener('submit', async (event) => {
+      lookupButton.addEventListener('click', () => submitForm(true));
+      form.addEventListener('submit', (event) => {
         event.preventDefault();
+        submitForm(false);
+      });
+
+      async function submitForm(querying) {
         if (submit.disabled) return;
         status.textContent = '';
-        const invalid = inputs.filter((input) => !input.disabled && !validate(input));
+        const fields = querying ? [form.elements.code] : inputs;
+        const invalid = fields.filter((input) => !input.disabled && !validate(input));
         if (invalid.length) {
           invalid[0].focus();
           return;
         }
-        const payload = Object.fromEntries(new FormData(form));
+        const payload = querying ? { code: form.elements.code.value } : Object.fromEntries(new FormData(form));
         submit.disabled = true;
+        lookupButton.disabled = true;
         modes.disabled = true;
         inputs.forEach((input) => { input.readOnly = true; });
-        byId('submit-label').textContent = '正在激活…';
+        const label = querying ? lookupButton : byId('submit-label');
+        const originalLabel = label.textContent;
+        label.textContent = querying ? '正在查询…' : '正在激活…';
         try {
-          const response = await fetch(form.action, {
+          const response = await fetch(querying ? '/api/lookup' : form.action, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
           });
           const data = await response.json().catch(() => null);
           if (response.ok && data?.ok) {
-            displayResult(data);
+            displayResult(data, querying);
           } else {
             const input = inputs.find((el) => el.name === data?.field);
             if (input && data.error) {
               fieldError(input, data.error);
               input.focus();
             } else {
-              status.textContent = '暂时无法激活，请稍后重试。如果仍未成功，请联系客服。';
+              status.textContent = querying ? '暂时无法查询，请稍后重试。' : '暂时无法激活，请稍后重试。如果仍未成功，请联系客服。';
             }
           }
         } catch {
@@ -841,10 +862,11 @@ export function renderIndexHtml(env) {
         } finally {
           inputs.forEach((input) => { input.readOnly = false; });
           submit.disabled = false;
+          lookupButton.disabled = false;
           modes.disabled = false;
-          byId('submit-label').textContent = '立即激活';
+          label.textContent = originalLabel;
         }
-      });
+      }
     })();
   </script>
 </body>

@@ -9,7 +9,7 @@
 
 import { htmlResponse, jsonResponse } from "./http.js";
 import { renderIndexHtml } from "./page.js";
-import { handleClaim, checkDomain } from "./claim.js";
+import { handleClaim, handleLookup, checkDomain } from "./claim.js";
 import {
   handleAdminCreateCodes,
   handleAdminGetCode,
@@ -49,6 +49,10 @@ export function createHandler(fetchImpl) {
 
     if (method === "POST" && pathname === "/api/claim") {
       return handleClaim(request, env, doFetch);
+    }
+
+    if (method === "POST" && pathname === "/api/lookup") {
+      return handleLookup(request, env);
     }
 
     if (method === "POST" && pathname === "/api/admin/codes") {
